@@ -202,9 +202,147 @@ let cabinAngle = 0 ;//旋回角度
 let colVal=0;
 let colVal1=0;//J0 アウトリガー幅
 let colVal2=0;//J0 ブーム長
+let outriggerStates = { fl: 1, fr: 1, rl: 1, rr: 1 };
+
+
 
 
 let BaseData=[];
+
+// 段数（level: 1..outriggerNumber）から 0..1 の張出比率を返す
+function getOutriggerRatio(level) {
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+    const num = Math.max(1, Math.min(maxNum, Number(level) || 1));
+    if (maxNum <= 1) return 1;
+    return 0.35 + 0.65 * ((num - 1) / (maxNum - 1));
+}
+
+let selectedOutriggerPositions = new Set();
+
+// 1枚目（ボタンラベル＋転用SVG）と2枚目（旋回角度＋アウトリガーSVG）を一括同期
+function syncAllOutriggerVisuals() {
+    syncOutriggerOverviewSvg();
+    syncCabinRotationUI();
+    syncOutriggerSelectLockState();
+}
+
+
+function setOutriggerSelectEnabled(enabled) {
+    const selectEl = document.getElementById('outrigger-select');
+    if (selectEl) {
+        selectEl.disabled = !enabled;
+    }
+}
+
+function syncOutriggerSelectLockState() {
+    const positions = ['fl', 'fr', 'rl', 'rr'];
+    const isAnySelected = positions.some(pos => selectedOutriggerPositions.has(pos));
+    setOutriggerSelectEnabled(isAnySelected);
+
+    const levels = positions.map(pos => Number(outriggerStates[pos]) || 1);
+    minFrontNumber = Math.min(levels[0], levels[1]);
+    minRearNumber  = Math.min(levels[2], levels[3]);
+    minRightNumber = Math.min(levels[1], levels[3]);
+    minLeftNumber  = Math.min(levels[0], levels[2]);
+    outriggerLength = levels;
+}
+
+function toggleOutriggerSelection(pos) {
+    if (!['fl', 'fr', 'rl', 'rr'].includes(pos)) return;
+    if (selectedOutriggerPositions.has(pos)) {
+        selectedOutriggerPositions.delete(pos);
+    } else {
+        selectedOutriggerPositions.add(pos);
+    }
+    syncAllOutriggerVisuals();
+}
+
+
+function toggleAllOutriggersSelection() {
+    const positions = ['fl', 'fr', 'rl', 'rr'];
+    const isAllSelected = positions.every(pos => selectedOutriggerPositions.has(pos));
+
+    selectedOutriggerPositions.clear();
+    if (!isAllSelected) {
+        positions.forEach(pos => selectedOutriggerPositions.add(pos));
+    }
+    syncAllOutriggerVisuals();
+}
+
+
+
+
+
+
+// 1. アウトリガーを水平（y2 = startY）に描画する関数
+function syncOutriggerOverviewSvg() {
+    const svg = document.getElementById('outrigger-overview-svg');
+    if (!svg) return;
+
+    const positions = [
+        { key: 'fl', dx: -1, yAnchor: 70, fallback: 'FL' },
+        { key: 'fr', dx:  1, yAnchor: 70, fallback: 'FR' },
+        { key: 'rl', dx: -1, yAnchor: 110, fallback: 'RL' },
+        { key: 'rr', dx:  1, yAnchor: 110, fallback: 'RR' }
+    ];
+
+    const cx = 90;
+    const baseOffsetX = 14;
+    const maxSpanX = 38;
+
+    positions.forEach(p => {
+        const level = outriggerStates && outriggerStates[p.key] != null ? outriggerStates[p.key] : 1;
+        const ratio = getOutriggerRatio(level);
+        const formatted = typeof formatOutriggerLevelLabel === 'function' ? formatOutriggerLevelLabel(level) : '';
+        const label = formatted ? `${p.fallback}:${formatted}` : p.fallback;
+        const isSelected = selectedOutriggerPositions.has(p.key);
+
+        const startX = cx + p.dx * baseOffsetX;
+        const startY = p.yAnchor;
+        const endX = startX + p.dx * maxSpanX * ratio;
+        const endY = startY;
+
+        const armEl = svg.querySelector(`[data-overview-arm="${p.key}"]`);
+        const padEl = svg.querySelector(`[data-overview-pad="${p.key}"]`);
+        const txtEl = svg.querySelector(`[data-overview-label="${p.key}"]`);
+        const grpEl = svg.querySelector(`[data-overview-group="${p.key}"]`);
+
+        if (armEl) {
+            armEl.setAttribute('x1', startX);
+            armEl.setAttribute('y1', startY);
+            armEl.setAttribute('x2', endX);
+            armEl.setAttribute('y2', endY);
+        }
+        if (padEl) {
+            padEl.setAttribute('x', endX - 6);
+            padEl.setAttribute('y', endY - 6);
+            padEl.setAttribute('stroke', isSelected ? '#ffff00' : 'none');
+            padEl.setAttribute('stroke-width', isSelected ? '2.5' : '0');
+        }
+        if (txtEl) {
+            txtEl.setAttribute('x', endX + p.dx * 12);
+            txtEl.setAttribute('y', endY + 3);
+            txtEl.setAttribute('text-anchor', p.dx < 0 ? 'end' : 'start');
+            txtEl.setAttribute('fill', isSelected ? '#ffff00' : '#ffffff');
+            txtEl.textContent = label;
+        }
+        if (grpEl) {
+            grpEl.classList.toggle('is-selected', isSelected);
+        }
+    });
+
+    const allSelected = positions.every(p => selectedOutriggerPositions.has(p.key));
+    const bodyEl = svg.querySelector('#outrigger-overview-body');
+    const allTxtEl = svg.querySelector('#outrigger-overview-all-label');
+    if (bodyEl) {
+        bodyEl.classList.toggle('is-all-selected', allSelected);
+        bodyEl.setAttribute('stroke', allSelected ? '#ffff00' : '#8895a5');
+        bodyEl.setAttribute('stroke-width', allSelected ? '2.5' : '1.5');
+    }
+    if (allTxtEl) {
+        allTxtEl.setAttribute('fill', allSelected ? '#ffff00' : '#cfd6dd');
+    }
+}
 
 // ボタンイベント設定
 const SBB = document.getElementById('specail-boom-button');
@@ -266,6 +404,12 @@ try {
         SpecialBoom = BaseData[7][1];
 
         SL = BaseData[22][1];
+        SL = Number(BaseData[22][1]) === 1 ? 1 : 0;
+const slJibDisplay = $('sl-jib-type-display');
+if (slJibDisplay) {
+    slJibDisplay.textContent = SL === 1 ? 'SLジブ' : '通常ジブ';
+    slJibDisplay.classList.toggle('is-sl', SL === 1);
+}
 
     let BoomShift = DDData[3][2] / 100;
     let BoomSet = BaseData[2][15];
@@ -340,6 +484,107 @@ try {
         JibSteps.push(BaseData[i + 1][17] / 100);
     }
 
+
+
+// 共有画像（上部ブロック枠＋下部フック）を模したSVGアイコンを生成
+function createHookSvgIcon() {
+    return `
+        <svg viewBox="0 0 28 54" aria-hidden="true">
+            <!-- 上部：縦長のブロック枠（中抜き） -->
+            <rect x="5" y="2" width="18" height="27" rx="1" class="hook-frame" />
+            <!-- 首・ネック部分 -->
+            <path d="M11 29 L11 33.5 L17 33.5 L17 29" class="hook-fill" />
+            <!-- 下部：丸みのあるフック本体 -->
+            <path d="M14 33.5
+                     A 8.5 8.5 0 1 1 5.5 42
+                     L 8.8 42
+                     A 5.2 5.2 0 1 0 14 36.8
+                     Z" class="hook-fill" />
+            <!-- フック先端の切り欠き・返し表現 -->
+            <path d="M5.5 42 L8.8 42 L7.5 39.5 Z" class="hook-cut" />
+        </svg>
+    `;
+}
+
+
+// ジブ規定位置（ジブ0, ジブ1, ジブ2...）の該当位置にフックボタンを配置
+function renderJibHookButtons() {
+    const wrapper = document.querySelector('.jib-range-wrapper');
+    const jibLenSlider = document.getElementById('jib-length-slider');
+    if (!wrapper || !jibLenSlider || !Array.isArray(JibSteps)) return;
+
+    let layer = document.getElementById('jib-hook-track-layer');
+    if (!layer) {
+        layer = document.createElement('div');
+        layer.id = 'jib-hook-track-layer';
+        layer.className = 'jib-hook-track-layer';
+        wrapper.appendChild(layer);
+    }
+    layer.innerHTML = '';
+
+    // 0: ジブ0（長さ0）, 1以降: ジブ1（JibSteps[0]）, ジブ2（JibSteps[1]）...
+    const hookItems = [
+        { label: 'ジブ0', value: 0, isZero: true },
+        ...JibSteps.map((stepVal, i) => ({
+            label: `ジブ${i + 1}`,
+            value: stepVal,
+            isZero: false
+        }))
+    ];
+
+    const total = hookItems.length;
+
+    hookItems.forEach((item, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'jib-hook-btn';
+        btn.dataset.stepValue = item.value;
+        btn.dataset.isZero = item.isZero ? '1' : '0';
+
+        // 既存描画（根元〜先端）のライン幅に合わせて均等配置
+        const leftPercent = total === 1 ? 50 : (idx / (total - 1)) * 100;
+        btn.style.left = `${leftPercent}%`;
+
+        btn.innerHTML = `
+            ${createHookSvgIcon()}
+            <span></span>
+        `;
+
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            jibLenSlider.value = item.value;
+            jibLenSlider.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+
+        layer.appendChild(btn);
+    });
+
+    syncJibHookButtonsState();
+}
+
+// 現在のジブ長に合わせてフックボタンの active 状態を更新
+function syncJibHookButtonsState() {
+    const layer = document.getElementById('jib-hook-track-layer');
+    const jibLenSlider = document.getElementById('jib-length-slider');
+    if (!layer || !jibLenSlider) return;
+
+    const currentVal = parseFloat(jibLenSlider.value);
+    const minStep = (Array.isArray(JibSteps) && JibSteps.length > 0) ? JibSteps[0] : 0;
+
+    layer.querySelectorAll('.jib-hook-btn').forEach(btn => {
+        const isZero = btn.dataset.isZero === '1';
+        const stepVal = parseFloat(btn.dataset.stepValue);
+
+        let isActive = false;
+        if (isZero) {
+            isActive = currentVal < minStep || currentVal <= 0;
+        } else {
+            isActive = currentVal >= minStep && Math.abs(currentVal - stepVal) < 0.05;
+        }
+        btn.classList.toggle('active', isActive);
+    });
+}
+
     const JS = $('jib-slider');
     if (JS) {
         JS.setAttribute('min', jibMin);
@@ -355,7 +600,7 @@ try {
         JLS.setAttribute('min', dummyMin);
         JLS.setAttribute('max', window[`jib${jibNumber}th`]);
         JLV.setAttribute('value', 0);
-        JLS.setAttribute('value', dummyMin);
+        JLS.setAttribute('value', 0);
     }
 
     const DHCdata = DDData.map(row => row[32]);
@@ -373,13 +618,8 @@ try {
 
     outriggerNumber =BaseData[1][3];//アウトリガーの段数
     
-    const outriggerStates = {
-        fl: outriggerNumber,
-        fr: outriggerNumber,
-        rl: outriggerNumber,
-        rr: outriggerNumber
-    };
-
+    
+updateOutriggerBtnLabels();
     
     
 
@@ -480,6 +720,8 @@ try {
         DHCboxLines[i] = $(`DHC-box-${i}`);
     }
 
+
+
     jibAngle?.addEventListener('input', (e) => {
         if (jibAngleVal) jibAngleVal.textContent = Number(e.target.value).toFixed(0)+"°";
         lengthSlider?.dispatchEvent(new Event('input'));
@@ -489,6 +731,7 @@ try {
     if (cabinangle) {
     cabinangle.oninput = (e) => {
             CabinAngle();
+            syncCabinRotationUI();
         }
     }
 
@@ -506,6 +749,8 @@ try {
     };
 
 jibLength?.addEventListener('input', (e) => {
+
+
 
     let val = parseFloat(e.target.value);
     const minStep = JibSteps[0]; // 最短ジブ長
@@ -540,6 +785,8 @@ if (val <= 0 || (val > 0 && val < minStep)) {
     }
 
      lengthSlider?.dispatchEvent(new Event('input'));
+     updateJibAngleLockState();
+     syncJibHookButtonsState();
 
 });
 
@@ -824,70 +1071,58 @@ if(lengthSlider){
 
         initArcSlider();
         jibInitArcSlider();
+        renderJibHookButtons();
        
     };
 }
 
 
 
-//アウトリガー
-    try {
-
+// アウトリガー
+try {
+    const maxNum = Number(outriggerNumber) || 3;
     let outriggerList = [];
 
+    for (let i = maxNum + 1; i >= 1; i--) {
+        let labelText;
+        const row = BaseData[11 + i];
+        const distanceVal = row && row[3] != null ? Number(row[3]) / 1000 : '';
 
-
-    //BaseData[12+i][3]
-for (let i = outriggerNumber+1; i >= 1; i--) {
-    let labelText;
-    const distanceVal = BaseData[11 + i][3]/1000; // 例: "7.0m" または 7.0
-
-    if (i === outriggerNumber+1) {
-        labelText = "未選択";
-    }
-
-    if (i === outriggerNumber) {
-        labelText = "最大 (" + distanceVal + "m)";
-    } else if (i === 1) {
-        labelText = "最小 (" + distanceVal + "m)";
-    } else if(i !=0 && i<outriggerNumber){
-        labelText = "中間 (" + distanceVal + "m)";
-    }
-
-    outriggerList.push({
-        value: String(i),
-        label: labelText
-    });
-}
-
-
-        // 2. 対象の select 要素を取得
-        const selectEl = document.getElementById('outrigger-select');
-        if (!selectEl) {
-            console.warn('#outrigger-select が見つかりませんでした');
-            return;
+        if (i === maxNum + 1) {
+            labelText = "未選択";
+        } else if (i === maxNum) {
+            labelText = `最大${distanceVal !== '' ? ` (${distanceVal}m)` : ''}`;
+        } else if (i === 1) {
+            labelText = `最小${distanceVal !== '' ? ` (${distanceVal}m)` : ''}`;
+        } else {
+            labelText = `中間${distanceVal !== '' ? ` (${distanceVal}m)` : ''}`;
         }
 
-        // 3. 既存の option を一度クリアする
+        outriggerList.push({
+            value: String(i),
+            label: labelText
+        });
+    }
+
+    const selectEl = document.getElementById('outrigger-select');
+    if (selectEl) {
         selectEl.innerHTML = '';
-
-        // 4. 動的に option を作成して追加する
         const fragment = document.createDocumentFragment();
-
         outriggerList.forEach((item) => {
             const option = document.createElement('option');
             option.value = item.value;
             option.textContent = item.label;
             fragment.appendChild(option);
         });
-
         selectEl.appendChild(fragment);
-
-    } catch (error) {
-        console.error('アウトリガーデータの読み込みに失敗しました:', error);
+        selectEl.value = String(maxNum + 1);
+        syncOutriggerSelectLockState();
+    } else {
+        console.warn('#outrigger-select が見つかりませんでした');
     }
-
-
+} catch (error) {
+    console.error('アウトリガーデータの読み込みに失敗しました:', error);
+}
 
 const outriggerBtns = document.querySelectorAll('.outrigger-btn:not(.btn-all)');
 const allBtn = document.querySelector('.outrigger-btn.btn-all');
@@ -936,45 +1171,25 @@ function updateAllBtnState() {
 // ★ 2. セレクトボックスの値が変わったとき、選択中のアウトリガーの「保持する数字（値）」を更新
 if (outriggerSelect) {
     outriggerSelect.addEventListener('change', () => {
-        const selectedVal = outriggerSelect.value;
-        const selectedBtns = document.querySelectorAll('.outrigger-btn.selected:not(.btn-all)');
+        const rawVal = outriggerSelect.value;
+        const selectedNum = Number(rawVal);
+        const maxNum = Number(outriggerNumber) || 3;
 
-        // 選択状態（黄枠がついている）のアウトリガーの値を一括更新
-        selectedBtns.forEach(btn => {
-            const pos = btn.dataset.position;
-            if (pos && outriggerStates.hasOwnProperty(pos)) {
-                outriggerStates[pos] = selectedVal; // データを書き換え   
-            }
+        if (!Number.isNaN(selectedNum) && selectedNum >= 1 && selectedNum <= maxNum) {
+            selectedOutriggerPositions.forEach(pos => {
+                if (Object.prototype.hasOwnProperty.call(outriggerStates, pos)) {
+                    outriggerStates[pos] = selectedNum;
+                }
+            });
+            updateOutriggerBtnLabels();
+            syncOutriggerSelectLockState();
 
-  
-                outriggerBtns.forEach(btn => {
-                    btn.classList.remove('selected'); // 全解除
-                    allBtn.classList.remove('selected');
-
-                // 値を空文字にして「未設定」にする
-                outriggerSelect.label = '未選択';
-                outriggerSelect.value = outriggerNumber+1;
-                  slider?.dispatchEvent(new Event('input'));
-                });
-               
-        });
-
-        logCurrentSelection('長さ変更');
-      
-        
-
-        FrontAngle=BaseData[1+minFrontNumber][30+minRearNumber];
-        RearAngle=BaseData[15+minFrontNumber][30+minRearNumber];
-
-       
-
-     
-
-
-          
-          MaxWeit();//定格荷重ファッション　呼び出し
-          
-
+            FrontAngle = BaseData[1 + minFrontNumber]?.[30 + minRearNumber];
+            RearAngle = BaseData[15 + minFrontNumber]?.[30 + minRearNumber];
+            slider?.dispatchEvent(new Event('input'));
+            syncAllOutriggerVisuals();
+            MaxWeit();
+        }
     });
 }
 
@@ -1023,11 +1238,33 @@ function logCurrentSelection(actionType) {
 }
 
 
+// 段数（level）からボタン表示用ラベル（min / 1, 2... / MAX）を返す
+function formatOutriggerLevelLabel(level) {
+    const num = Number(level);
+    const maxNum = Number(outriggerNumber) || 1;
+    if (Number.isNaN(num)) return '';
+    if (num >= maxNum) return 'MAX';
+    if (num <= 1) return 'min';
+    return String(num - 1);
+}
 
+// fl / fr / rl / rr の各ボタンに現在の張出幅ラベルを表示
+function updateOutriggerBtnLabels() {
+    const positions = ['fl', 'fr', 'rl', 'rr'];
+    positions.forEach(pos => {
+        const btn = document.querySelector(`.outrigger-btn[data-position="${pos}"]`);
+        if (!btn) return;
+        const level = outriggerStates ? outriggerStates[pos] : outriggerNumber;
+        btn.textContent = formatOutriggerLevelLabel(level);
+    });
+}
+   
 
     slider?.dispatchEvent(new Event('input'));
     lengthSlider?.dispatchEvent(new Event('input'));
     jibAngle?.dispatchEvent(new Event('input'));
+
+    
 
     // データ読み込みがすべて完了してから円弧スライダーを初期化
     initArcSlider();
@@ -1044,6 +1281,7 @@ function logCurrentSelection(actionType) {
 
     // 3. 初期化が完了したこのタイミングで、1度だけ画面・計算を更新する
     dengerAngle();
+    syncAllOutriggerVisuals();
     
 }
 
@@ -1168,6 +1406,7 @@ dengerAngle();
 
 reRodeMaxWeit=1;
 MaxWeit();
+syncCabinRotationUI();
 }
 
 
@@ -1571,7 +1810,7 @@ COLOR_INACTIVE = 'rgba(0, 0, 0, 0.5)';   // 未到達部分
                     break;
 
                     case jibLong ==0:
-                    COLOR_ACTIVE_main = '#f39c12';
+                    COLOR_ACTIVE_main = 'transparent';
                     break;
 
                     case jibLong >0:
@@ -2402,7 +2641,33 @@ DayOrNightBtn?.addEventListener('click', () => {
 
 
 
+// ジブ角度の操作が可能か判定（ジブ長が最短ステップ以上、かつ jibB === 1 のとき有効）
+function isJibAngleEnabled() {
+    const jibLenEl = document.getElementById('jib-length-slider');
+    const currentLen = jibLenEl ? parseFloat(jibLenEl.value) : 0;
+    const minStep = (typeof JibSteps !== 'undefined' && JibSteps.length > 0) ? JibSteps[0] : 0;
+    return jibB === 1 && currentLen >= minStep && currentLen > 0;
+}
 
+// ジブ角度スライダーの見た目・操作可否を更新
+function updateJibAngleLockState() {
+    const enabled = isJibAngleEnabled();
+    const svg = document.getElementById('jib-arc-slider-svg');
+    const mainSlider = document.getElementById('jib-slider');
+    const container = document.querySelector('.jib-arc-slider-container');
+
+    if (mainSlider) {
+        mainSlider.disabled = !enabled;
+    }
+    if (svg) {
+        svg.style.pointerEvents = enabled ? 'auto' : 'none';
+        svg.style.opacity = enabled ? '1' : '0.4';
+        svg.style.cursor = enabled ? 'pointer' : 'not-allowed';
+    }
+    if (container) {
+        container.classList.toggle('is-disabled', !enabled);
+    }
+}
 
 
 // 円弧スライダーの初期化関数
@@ -2424,8 +2689,11 @@ function jibInitArcSlider() {
 
     const cx = 100, cy = 100, r = 70;
 
-    let minJibAngle = 5;
-    let maxJibAngle = 60;
+    let minJibAngle = mainSlider && mainSlider.min !== '' ? parseFloat(mainSlider.min) : 5;
+    let maxJibAngle = mainSlider && mainSlider.max !== '' ? parseFloat(mainSlider.max) : 60;
+
+    // 表示用の角度を反転するヘルパー（minJibAngle ⇄ maxJibAngle で数字を入れ替え）
+    const toDisplayAngle = (angle) => (minJibAngle + maxJibAngle) - angle;
 
     pathBg.setAttribute('d', describeArc(cx, cy, r, minJibAngle, maxJibAngle));
 
@@ -2448,10 +2716,12 @@ function jibInitArcSlider() {
 
         pathActive.setAttribute('d', describeArc(cx, cy, r, minJibAngle, clampedAngle));
 
-        if (textVal) textVal.textContent = clampedAngle.toFixed(0);
+        // 表示用の数字だけを入れ替えて反映
+        const displayAngle = toDisplayAngle(clampedAngle);
+        if (textVal) textVal.textContent = displayAngle.toFixed(0);
 
-        if (mainSlider && Math.abs(parseFloat(mainSlider.value) - clampedAngle) > 0.01) {
-            mainSlider.value = clampedAngle;
+        if (mainSlider && Math.abs(parseFloat(mainSlider.value) - displayAngle) > 0.01) {
+            mainSlider.value = displayAngle;
             mainSlider.dispatchEvent(new Event('input'));
         }
     }
@@ -2460,7 +2730,7 @@ function jibInitArcSlider() {
     let rafId = null;
 
     function handleMove(e) {
-        if (!isDragging) return;
+        if (!isDragging || !isJibAngleEnabled()) return;
 
         if (rafId) return;
 
@@ -2505,7 +2775,9 @@ function jibInitArcSlider() {
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', () => { isDragging = false; });
 
-    updateSliderUI(parseFloat(mainSlider ? mainSlider.value : minJibAngle));
+    const initialValue = mainSlider ? parseFloat(mainSlider.value) : minJibAngle;
+    updateSliderUI(toDisplayAngle(initialValue));
+    updateJibAngleLockState();
 }
 
 
@@ -2520,6 +2792,7 @@ const jiblengthSlider = document.getElementById('jib-length-slider');
 
 // スライダー値を安全に更新して input イベントを発火する共通関数
 function changeJibSliderValue(delta) {
+    if (!isJibAngleEnabled()) return; // ★ジブ長0の時は操作不可
     if (!jibSlider) return;
 
     const min = parseFloat(jibSlider.min) || 5;//仮
@@ -2618,3 +2891,316 @@ function changeJibLengthSliderValue(delta) {//ここ
 
 
 
+// 旋回角度（0〜360°）の方位・吊り判定ラベルを取得
+function getCabinSectorLabel(deg) {
+    const angle = ((Number(deg) % 360) + 360) % 360;
+    let dir = '前方';
+    if (angle <= 45 || angle > 315) dir = '前方';
+    else if (angle <= 135) dir = '側方';
+    else if (angle <= 225) dir = '後方';
+    else dir = '側方';
+
+
+    return `${dir}`;
+}
+
+// 2枚目（旋回角度）のSVG・数値・スライダーを同期
+function syncCabinRotationUI() {
+    const cabinSliderEl = document.getElementById('cabin-slider');
+    const rawAngle = cabinSliderEl ? parseFloat(cabinSliderEl.value) : Number(cabinAngle || 0);
+    const angle = Number.isNaN(rawAngle) ? 0 : ((rawAngle % 360) + 360) % 360;
+
+    const popupRange = document.getElementById('cabin-popup-range');
+    const degText = document.getElementById('cabin-popup-deg');
+    const sectorText = document.getElementById('cabin-popup-sector');
+    const boomPointer = document.getElementById('cabin-boom-pointer');
+    const tipDot = document.getElementById('cabin-boom-tip');
+
+    if (popupRange && Math.abs(parseFloat(popupRange.value) - angle) > 0.01) {
+        popupRange.value = angle;
+    }
+    if (degText) {
+        degText.textContent = `${angle.toFixed(0)}°`;
+    }
+    if (sectorText) {
+        sectorText.textContent = getCabinSectorLabel(angle);
+    }
+
+    // 0°を上（12時方向）とし、時計回りに回転（SVG座標系：上=(0,-r), 右=(r,0)）
+    const rad = (angle * Math.PI) / 180;
+    const cx = 90, cy = 90, r = 64;
+    const tipX = cx + r * Math.sin(rad);
+    const tipY = cy - r * Math.cos(rad);
+    const tailX = cx - 18 * Math.sin(rad);
+    const tailY = cy + 18 * Math.cos(rad);
+
+    if (boomPointer) {
+        boomPointer.setAttribute('x1', tailX);
+        boomPointer.setAttribute('y1', tailY);
+        boomPointer.setAttribute('x2', tipX);
+        boomPointer.setAttribute('y2', tipY);
+    }
+    if (tipDot) {
+        tipDot.setAttribute('cx', tipX);
+        tipDot.setAttribute('cy', tipY);
+    }
+
+
+    // 2枚目SVG内のアウトリガー4本を更新
+    const rotSvg = document.getElementById('cabin-rotation-svg');
+    if (rotSvg) {
+        const corners = [
+            { key: 'fl', dx: -1, dy: -1 },
+            { key: 'fr', dx:  1, dy: -1 },
+            { key: 'rl', dx: -1, dy:  1 },
+            { key: 'rr', dx:  1, dy:  1 }
+        ];
+        const baseX = 15, baseY = 20;
+        const spanX = 36, spanY = 30;
+
+        corners.forEach(c => {
+            const level = outriggerStates ? outriggerStates[c.key] : 1;
+            const ratio = getOutriggerRatio(level);
+            const x1 = cx + c.dx * baseX;
+            const y1 = cy + c.dy * baseY;
+            const x2 = x1 + c.dx * spanX * ratio;
+            const y2 = y1 + c.dy * spanY * ratio;
+
+            const beam = rotSvg.querySelector(`[data-cabin-outrigger="${c.key}"]`);
+            const foot = rotSvg.querySelector(`[data-cabin-foot="${c.key}"]`);
+            if (beam) {
+                beam.setAttribute('x1', x1);
+                beam.setAttribute('y1', y1);
+                beam.setAttribute('x2', x2);
+                beam.setAttribute('y2', y2);
+            }
+            if (foot) {
+                foot.setAttribute('cx', x2);
+                foot.setAttribute('cy', y2);
+            }
+        });
+    }
+}
+
+// 旋回角度を更新して既存処理（CabinAngle）へ反映
+function setCabinAngleValue(nextDeg) {
+    const clamped = ((Number(nextDeg) % 360) + 360) % 360;
+    cabinAngle = clamped;
+
+    const cabinSliderEl = document.getElementById('cabin-slider');
+    if (cabinSliderEl) {
+        cabinSliderEl.value = clamped;
+        cabinSliderEl.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (typeof CabinAngle === 'function') {
+        CabinAngle();
+        syncCabinRotationUI();
+    }
+}
+
+// #outrigger-dialog 内に疑似2ページ（1: 張出設定 / 2: 旋回角度）を構築
+function initOutriggerPagedDialog() {
+    const dialog = document.getElementById('outrigger-dialog');
+    if (!dialog || dialog.dataset.pagedInitialized === '1') return;
+
+    const body = dialog.querySelector('.popup-body') || dialog;
+    const existingChildren = Array.from(body.children);
+    if (existingChildren.length === 0) return;
+
+    // 1枚目コンテナを作成し、既存のアウトリガー設定要素を移動
+    const page1 = document.createElement('div');
+    page1.id = 'outrigger-page-1';
+    page1.className = 'outrigger-page active';
+    existingChildren.forEach(el => page1.appendChild(el));
+
+    const overviewBox = document.createElement('div');
+    overviewBox.className = 'outrigger-overview-wrap';
+    overviewBox.innerHTML = `
+        <svg id="outrigger-overview-svg" class="cabin-rotation-svg" viewBox="0 0 180 180" aria-label="アウトリガー張出図">
+            <circle cx="90" cy="90" r="64" fill="#181c20" stroke="#4a5562" stroke-width="2" />
+            <line x1="90" y1="18" x2="90" y2="30" stroke="#8895a5" stroke-width="2" />
+            <line x1="162" y1="90" x2="150" y2="90" stroke="#8895a5" stroke-width="2" />
+            <line x1="90" y1="162" x2="90" y2="150" stroke="#8895a5" stroke-width="2" />
+            <line x1="18" y1="90" x2="30" y2="90" stroke="#8895a5" stroke-width="2" />
+            <text x="90" y="13" fill="#cfd6dd" font-size="10" text-anchor="middle">前(0°)</text>
+            <text x="90" y="176" fill="#9aa6b2" font-size="10" text-anchor="middle">後(180°)</text>
+
+            <g class="outrigger-hit-target" data-overview-group="fl" data-pos="fl">
+                <line data-overview-arm="fl" x1="76" y1="70" x2="46" y2="46" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
+                <rect data-overview-pad="fl" x="40" y="40" width="12" height="12" rx="2" fill="#e67e22" />
+                <text data-overview-label="fl" x="34" y="36" fill="#fff" font-size="10" font-weight="bold" text-anchor="end">FL</text>
+            </g>
+
+            <g class="outrigger-hit-target" data-overview-group="fr" data-pos="fr">
+                <line data-overview-arm="fr" x1="104" y1="70" x2="134" y2="46" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
+                <rect data-overview-pad="fr" x="128" y="40" width="12" height="12" rx="2" fill="#2ecc71" />
+                <text data-overview-label="fr" x="146" y="36" fill="#fff" font-size="10" font-weight="bold" text-anchor="start">FR</text>
+            </g>
+
+            <g class="outrigger-hit-target" data-overview-group="rl" data-pos="rl">
+                <line data-overview-arm="rl" x1="76" y1="110" x2="46" y2="134" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
+                <rect data-overview-pad="rl" x="40" y="128" width="12" height="12" rx="2" fill="#e67e22" />
+                <text data-overview-label="rl" x="34" y="148" fill="#fff" font-size="10" font-weight="bold" text-anchor="end">RL</text>
+            </g>
+
+            <g class="outrigger-hit-target" data-overview-group="rr" data-pos="rr">
+                <line data-overview-arm="rr" x1="104" y1="110" x2="134" y2="134" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
+                <rect data-overview-pad="rr" x="128" y="128" width="12" height="12" rx="2" fill="#2ecc71" />
+                <text data-overview-label="rr" x="146" y="148" fill="#fff" font-size="10" font-weight="bold" text-anchor="start">RR</text>
+            </g>
+
+            <g id="outrigger-vehicle-all-trigger" class="outrigger-vehicle-hit" aria-label="全アウトリガー選択">
+                <rect id="outrigger-overview-body" x="74" y="62" width="32" height="56" rx="6" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
+                <text id="outrigger-overview-all-label" x="90" y="93" fill="#cfd6dd" font-size="9" font-weight="bold" text-anchor="middle">ALL</text>
+            </g>
+        </svg>
+    `;
+    page1.insertBefore(overviewBox, page1.firstChild);
+
+    // 2枚目コンテナ（旋回角度の描画＆操作）を作成
+    const page2 = document.createElement('div');
+    page2.id = 'outrigger-page-2';
+    page2.className = 'outrigger-page';
+    page2.innerHTML = `
+        <div class="cabin-rotation-view">
+            <svg id="cabin-rotation-svg" class="cabin-rotation-svg" viewBox="0 0 180 180" aria-label="旋回角度インジケータ">
+                <!-- 外周リング・方位目盛り（0°上, 90°右, 180°下, 270°左） -->
+                <circle cx="90" cy="90" r="64" fill="#181c20" stroke="#4a5562" stroke-width="2" />
+                <line x1="90" y1="18" x2="90" y2="30" stroke="#8895a5" stroke-width="2" />
+                <line x1="162" y1="90" x2="150" y2="90" stroke="#8895a5" stroke-width="2" />
+                <line x1="90" y1="162" x2="90" y2="150" stroke="#8895a5" stroke-width="2" />
+                <line x1="18" y1="90" x2="30" y2="90" stroke="#8895a5" stroke-width="2" />
+
+                <text x="90" y="13" fill="#cfd6dd" font-size="10" text-anchor="middle">0°</text>
+                <text x="174" y="93" fill="#9aa6b2" font-size="10" text-anchor="end">90°</text>
+                <text x="90" y="176" fill="#9aa6b2" font-size="10" text-anchor="middle">180°</text>
+                <text x="6" y="93" fill="#9aa6b2" font-size="10" text-anchor="start">270°</text>
+
+                <!-- 車体（旋回台座）イメージ -->
+                <rect x="76" y="64" width="28" height="52" rx="5" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
+                <circle cx="90" cy="90" r="6" fill="#cfd6dd" />
+
+                <!-- 旋回方向（ブーム/上部旋回体）ライン＆先端マーカー -->
+                <line id="cabin-boom-pointer" x1="90" y1="108" x2="90" y2="26" stroke="#f39c12" stroke-width="4" stroke-linecap="round" />
+                <circle id="cabin-boom-tip" cx="90" cy="26" r="6" fill="#fff" stroke="#f39c12" stroke-width="2.5" />
+            </svg>
+
+            <div class="cabin-angle-readout">
+                <span id="cabin-popup-deg" class="cabin-angle-deg">0°</span>
+                <span id="cabin-popup-sector" class="cabin-angle-sector">前方</span>
+            </div>
+
+           
+        </div>
+    `;
+
+    // 疑似ページ切替タブバー（1枚目 / 2枚目）
+    const tabBar = document.createElement('div');
+    tabBar.className = 'outrigger-page-tabs';
+    tabBar.innerHTML = `
+        <button type="button" class="outrigger-page-tab-btn active" data-page="1">張出設定</button>
+        <button type="button" class="outrigger-page-tab-btn" data-page="2">旋回角度</button>
+    `;
+
+    body.innerHTML = '';
+    body.appendChild(tabBar);
+    body.appendChild(page1);
+    body.appendChild(page2);
+
+    const switchPage = (pageNum) => {
+        tabBar.querySelectorAll('.outrigger-page-tab-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.page === String(pageNum));
+        });
+        page1.classList.toggle('active', pageNum === 1);
+        page2.classList.toggle('active', pageNum === 2);
+        if (pageNum === 2) {
+            syncCabinRotationUI();
+        }
+    };
+
+    tabBar.querySelectorAll('.outrigger-page-tab-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            switchPage(Number(btn.dataset.page));
+        });
+    });
+
+    // 2枚目：レンジスライダー操作
+    const popupRange = page2.querySelector('#cabin-popup-range');
+    popupRange?.addEventListener('input', (e) => {
+        setCabinAngleValue(parseFloat(e.target.value));
+    });
+
+    // 2枚目：円形SVGのクリック・ドラッグで旋回角度を指定（0°＝上、時計回り）
+    const rotSvg = page2.querySelector('#cabin-rotation-svg');
+    let isRotDragging = false;
+
+    const updateAngleFromPointer = (ev) => {
+        if (!rotSvg) return;
+        const pt = rotSvg.createSVGPoint();
+        pt.x = ev.clientX;
+        pt.y = ev.clientY;
+        const ctm = rotSvg.getScreenCTM();
+        if (!ctm) return;
+        const svgPt = pt.matrixTransform(ctm.inverse());
+
+        const dx = svgPt.x - 90;
+        const dy = svgPt.y - 90;
+        // 上（0,-1）を0°とし、時計回りに0..360°へ変換
+        let deg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+        if (deg < 0) deg += 360;
+        setCabinAngleValue(Math.round(deg));
+    };
+
+    rotSvg?.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        isRotDragging = true;
+        rotSvg.setPointerCapture(e.pointerId);
+        updateAngleFromPointer(e);
+    });
+
+    rotSvg?.addEventListener('pointermove', (e) => {
+        if (!isRotDragging) return;
+        updateAngleFromPointer(e);
+    });
+
+    const stopRotDrag = (e) => {
+        if (!isRotDragging) return;
+        isRotDragging = false;
+        try {
+            rotSvg?.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+    };
+
+    rotSvg?.addEventListener('pointerup', stopRotDrag);
+    rotSvg?.addEventListener('pointercancel', stopRotDrag);
+
+    dialog.dataset.pagedInitialized = '1';
+    syncAllOutriggerVisuals();
+
+    const overviewSvg = page1.querySelector('#outrigger-overview-svg');
+    overviewSvg?.querySelectorAll('.outrigger-hit-target[data-pos]').forEach(grp => {
+        grp.style.pointerEvents = 'all';
+        grp.style.cursor = 'pointer';
+        grp.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleOutriggerSelection(grp.dataset.pos);
+        });
+    });
+
+    const allTrigger = page1.querySelector('#outrigger-vehicle-all-trigger');
+    if (allTrigger) {
+        allTrigger.style.pointerEvents = 'all';
+        allTrigger.style.cursor = 'pointer';
+        allTrigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleAllOutriggersSelection();
+        });
+    }
+
+   
+}
+
+// DOMContentLoaded 後に疑似2ページを初期化
+document.addEventListener('DOMContentLoaded', () => {
+    initOutriggerPagedDialog();
+});

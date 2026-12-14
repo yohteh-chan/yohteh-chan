@@ -238,53 +238,43 @@
 
         
 <!-- ジブ設定 -->
-    <div id="tab-jib" class="tab-content">
-        <!-- <input type="button" id="jib-Btn" value="ジブ" class="jib-Btn"> -->
+<div id="tab-jib" class="tab-content">
     <div class="jib-popup-body">
-         <div class="jib-arc-slider-container">
+        <!-- ★追加: SLジブ判定表示 & フック型ボタン群 -->
+        <div class="jib-header-controls" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+            <span id="sl-jib-type-display" class="sl-jib-badge">ジブ種別: 読込中</span>
+            <div id="jib-hook-buttons" class="jib-hook-buttons" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+        </div>
+
+        <div class="jib-arc-slider-container">
             <!-- 円弧スライダー描画用SVG -->
             <svg id="jib-arc-slider-svg" viewBox="0 0 200 200" width="200" height="200">
-                <!-- 1. 全体可動域（背景：グレー） -->
                 <path id="jib-arc-bg" class="jib-arc-path jib-arc-bg" />
                 <path id="jib-arc-shadow-line" stroke="#000" stroke-width="16" stroke-linecap="round" fill="none" />
                 <path id="jib-arc-active" class="jib-arc-path jib-arc-active" />
                 <path id="jib-arc-shadow-box" stroke="#000" stroke-width="16" stroke-linecap="butt" fill="none" />
-
-                
-                <!-- 4. ドラッグ用つまみ（ハンドル） -->
                 <circle id="jib-arc-handle" r="10" class="jib-arc-handle" />
-                <!-- 5. 中央の角度数値テキスト -->
                 <text x="100" y="110" text-anchor="middle" class="jib-arc-text-val">
                     <tspan id="jib-arc-angle-text"></tspan>°
                 </text>
             </svg>
-            <input type="range" id="jib-slider" step="0.01" value="5"  style="display:none;">
+            <input type="range" id="jib-slider" step="0.01" value="5" style="display:none;">
         </div>
 
-
-
         <div class="jib-range-wrapper">
-                <div class="jib-root-slider"></div>
-                <div class="jib-track-bg"></div>
-                <div class="jib-tention-shadow"></div>
-                <div class="jib-submain-shadow"></div>
-                <div class="jib-main-shadow"></div>
-                <div class="jib-tention"></div>
-                <div class="jib-submain"></div>
-                <div class="jib-main"></div>
-                <input type="range" id="jib-length-slider" step="0.01">
-                <!-- ★規定位置の点（クリッカブルな目盛り） -->
-                <div id="jib-preset-ticks" class="jib-preset-ticks"></div>
-            </div>
-
-
-
-        
-        
+            <div class="jib-root-slider"></div>
+            <div class="jib-track-bg"></div>
+            <div class="jib-tention-shadow"></div>
+            <div class="jib-submain-shadow"></div>
+            <div class="jib-main-shadow"></div>
+            <div class="jib-tention"></div>
+            <div class="jib-submain"></div>
+            <div class="jib-main"></div>
+            <input type="range" id="jib-length-slider" step="0.01">
+            <div id="jib-preset-ticks" class="jib-preset-ticks"></div>
         </div>
     </div>
 </div>
-
     
 
 
@@ -330,27 +320,7 @@
         </div>
     </div>
     <div class="popup-body">
-        <!-- 画像風のアウトリガー配置パネル -->
-        <div class="outrigger-panel">
-            <!-- 前左 (Front Left) -->
-            <button type="button" class="outrigger-btn" data-position="fl"></button>
-            
-            <!-- 中央：車体イメージとALLボタン -->
-            <div class="vehicle-center">
-                <div class="vehicle-body">
-                    <button type="button" class="outrigger-btn btn-all" data-position="all">ALL</button>
-                </div>
-            </div>
-            
-            <!-- 前右 (Front Right) -->
-            <button type="button" class="outrigger-btn" data-position="fr"></button>
-            
-            <!-- 後左 (Rear Left) -->
-            <button type="button" class="outrigger-btn" data-position="rl"></button>
-            
-            <!-- 後右 (Rear Right) -->
-            <button type="button" class="outrigger-btn" data-position="rr"></button>
-        </div>
+   
 
         <!-- 元の正常動作していた ID "outrigger-select" を保持 -->
         <div class="outrigger-setting-row">
