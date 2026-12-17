@@ -89,19 +89,20 @@
 
 
                     <g id="body" transform="translate(0, 360)">
-                        <!--パワートレイン -->
+    <!-- エンジンルーム（エンジンカバー） -->
+    <rect id="engine-room" x="-25" y="-19.7" width="15.4338" height="19.7" fill="#3b424a" stroke="#7a8694" stroke-width="0.4" />
 
-                        
-                        <rect id="power-train" x="-32.2" y="-13.15" width="60" height="5" fill="#555" />
+    <!-- パワートレイン -->
+    <rect id="power-train" x="-32.2" y="-13.15" width="60" height="5" fill="#555" />
 
-                        <g class="Tire">
-                            <circle id="rear-tire" cx="-15" fill="#222" /><!--- タイヤ　後ろ--->
-                            <circle id="front-tire" cx="15" fill="#222" /><!--- タイヤ　前--->
-                        </g>
-                        
-                        <!-- キャビン -->
-                        <rect id="Cabin" x="-10" y="-29.5238" width="20" height="15.1738" fill="#f39c12" />
-                    </g>
+    <g class="Tire">
+        <circle id="rear-tire" cx="-14.25" fill="#222" />
+        <circle id="front-tire" cx="13.25" fill="#222" />
+    </g>
+
+    <!-- キャビン -->
+    <rect id="Cabin" x="-10" y="-29.5238" width="20" height="15.1738" fill="#f39c12" />
+</g>
 
 
 
@@ -322,11 +323,14 @@
     <div class="popup-body">
    
 
-        <!-- 元の正常動作していた ID "outrigger-select" を保持 -->
-        <div class="outrigger-setting-row">
-            <label for="outrigger-select">張り出し状態:</label>
-            <select id="outrigger-select">
-            </select>
+        <!-- 張り出し状態をスライダー化 -->
+        <div class="outrigger-setting-row outrigger-slider-row">
+            <div class="outrigger-slider-header">
+                <label for="outrigger-slider">張り出し状態:</label>
+                <span id="outrigger-slider-label">未選択</span>
+            </div>
+            <input type="range" id="outrigger-slider" min="1" max="3" step="1" value="1" disabled>
+            <div id="outrigger-slider-ticks" class="outrigger-slider-ticks"></div>
         </div>
     </div>
 </dialog>

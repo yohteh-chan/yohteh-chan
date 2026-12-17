@@ -1406,21 +1406,32 @@ body.sidebar-open #toggle-sidebar-btn {
 .outrigger-page.active {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: flex-start;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
 }
+
 .outrigger-overview-wrap,
 .cabin-rotation-view {
+    position: relative;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     width: 100%;
     flex: 1;
     min-height: 0;
     box-sizing: border-box;
+}
+
+.cabin-stage-wrap {
+    position: relative;
+    width: 176px;
+    height: 176px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
 }
 
 .cabin-rotation-svg,
@@ -1431,6 +1442,27 @@ body.sidebar-open #toggle-sidebar-btn {
     overflow: visible;
     touch-action: none;
     cursor: pointer;
+}
+
+.outrigger-rotation-overlay,
+.cabin-outrigger-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    opacity: 0.42;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.cabin-angle-readout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.2;
 }
 
 .outrigger-hit-target {
@@ -1470,4 +1502,221 @@ body.sidebar-open #toggle-sidebar-btn {
 
 #cabin-slider {
     display: none !important;
+}
+
+.outrigger-overview-wrap {
+    position: relative;
+}
+
+.outrigger-rotation-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    opacity: 0.42; /* 透過度（0.0〜1.0で調整可能） */
+    pointer-events: none; /* 1枚目のFL/FR/RL/RR/ALLクリックを邪魔しない */
+    z-index: 2;
+}
+
+.outrigger-rotation-overlay .cabin-rotation-svg {
+    width: 176px;
+    height: 176px;
+}
+
+.outrigger-overlay-badge {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    font-size: 11px;
+    color: #f39c12;
+    background: rgba(24, 28, 32, 0.75);
+    padding: 2px 6px;
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+/* === 1枚目・2枚目のサークル位置を完全一致させる共通ステージ === */
+.outrigger-page {
+    height: 274px;
+}
+
+.outrigger-page.active {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 6px;
+}
+
+.outrigger-overview-wrap,
+.cabin-rotation-view {
+    position: relative;
+    width: 100%;
+    flex: none;
+    height: 184px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    padding-top: 4px;
+    box-sizing: border-box;
+}
+
+.cabin-stage-wrap {
+    position: relative;
+    width: 176px;
+    height: 176px;
+    flex-shrink: 0;
+}
+
+.outrigger-overview-wrap .cabin-rotation-svg,
+.cabin-rotation-view .cabin-rotation-svg {
+    width: 176px;
+    height: 176px;
+    display: block;
+}
+
+.cabin-angle-readout {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.2;
+    margin-top: 4px;
+}
+
+/* 2枚目の下に重ねる透過アウトリガーを車体より前面に */
+.cabin-outrigger-overlay {
+    z-index: 3;
+    opacity: 0.65;
+}
+
+/* 1枚目の上に重ねる透過旋回針（クリック透過） */
+.outrigger-rotation-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    opacity: 0.45;
+    pointer-events: none;
+    z-index: 4;
+}
+
+/* === 張り出し幅スライダー用スタイル === */
+.outrigger-slider-row {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 4px 6px 0;
+    box-sizing: border-box;
+}
+
+.outrigger-slider-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: #cfd6dd;
+}
+
+#outrigger-slider-label {
+    color: #f39c12;
+    font-weight: bold;
+}
+
+#outrigger-slider {
+    width: 100%;
+    cursor: pointer;
+    accent-color: #f39c12;
+    margin: 0;
+}
+
+#outrigger-slider:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.outrigger-slider-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: #9aa6b2;
+    padding: 0 2px;
+}
+
+.outrigger-overview-stage {
+    position: relative;
+    padding: 26px 34px;
+    box-sizing: border-box;
+}
+
+.outrigger-side-btn {
+    position: absolute;
+    z-index: 5;
+    min-width: 26px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+    border: 1px solid #5c6875;
+    background: #222830;
+    color: #dbe2ea;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+    line-height: 1;
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.outrigger-side-btn:hover {
+    border-color: #9aa7b5;
+    background: #2e3640;
+}
+
+.outrigger-side-btn.is-selected {
+    border-color: #ffff00;
+    background: #3a3818;
+    color: #ffff00;
+}
+
+.outrigger-side-btn.side-top {
+    top: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.outrigger-side-btn.side-bottom {
+    bottom: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.outrigger-side-btn.side-left {
+    left: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.outrigger-side-btn.side-right {
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+
+
+#engine-room {
+    cursor: pointer;
+    transition: fill 0.2s ease, stroke 0.2s ease;
+}
+
+#engine-room:hover {
+    fill: #4d5763;
+    stroke: #f39c12;
 }

@@ -205,16 +205,35 @@ let colVal2=0;//J0 ブーム長
 let outriggerStates = { fl: 1, fr: 1, rl: 1, rr: 1 };
 
 
+let rawWidth;
+let rawHeight;
+let rawFrontX;
+let rawRearX;
+let rawPosY;
 
+
+let outriggerInnerMode = 'X'; // 製品情報 D12 ('H' または 'X')
+
+// 製品情報 D12 の値を正規化して取得
+function resolveOutriggerInnerMode(sheetData) {
+    const raw = sheetData?.[11]?.[3];
+    const normalized = String(raw ?? '').trim().toUpperCase();
+    return normalized === 'H' ? 'H' : 'X';
+}
 
 let BaseData=[];
+let DDData=[];
 
 // 段数（level: 1..outriggerNumber）から 0..1 の張出比率を返す
 function getOutriggerRatio(level) {
     const maxNum = Math.max(2, Number(outriggerNumber) || 3);
     const num = Math.max(1, Math.min(maxNum, Number(level) || 1));
     if (maxNum <= 1) return 1;
-    return 0.35 + 0.65 * ((num - 1) / (maxNum - 1));
+    const t = (num - 1) / (maxNum - 1);
+    if (outriggerInnerMode === 'H') {
+        return t;
+    }
+    return 0.35 + 0.65 * t;
 }
 
 let selectedOutriggerPositions = new Set();
@@ -222,22 +241,50 @@ let selectedOutriggerPositions = new Set();
 // 1枚目（ボタンラベル＋転用SVG）と2枚目（旋回角度＋アウトリガーSVG）を一括同期
 function syncAllOutriggerVisuals() {
     syncOutriggerOverviewSvg();
+    syncRotationOutriggerOverlay();
     syncCabinRotationUI();
-    syncOutriggerSelectLockState();
+    syncSliderToSelectedOutriggers();
+    syncOutriggerPairButtonsState();
+    syncFrontRearZoneSectors();
 }
 
-
 function setOutriggerSelectEnabled(enabled) {
-    const selectEl = document.getElementById('outrigger-select');
-    if (selectEl) {
-        selectEl.disabled = !enabled;
+    const sliderEl = document.getElementById('outrigger-slider');
+    if (sliderEl) {
+        sliderEl.disabled = !enabled;
     }
+}
+
+function getOutriggerSliderLabelText(level) {
+    const maxNum = Number(outriggerNumber) || 3;
+    const num = Math.max(1, Math.min(maxNum, Number(level) || 1));
+    const row = BaseData[11 + num];
+    if (row && row[3] != null && !Number.isNaN(Number(row[3]))) {
+        return `${Number(row[3]) / 1000}m`;
+    }
+    return '';
 }
 
 function syncOutriggerSelectLockState() {
     const positions = ['fl', 'fr', 'rl', 'rr'];
-    const isAnySelected = positions.some(pos => selectedOutriggerPositions.has(pos));
+    const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos));
+    const isAnySelected = selectedKeys.length > 0;
     setOutriggerSelectEnabled(isAnySelected);
+
+    const sliderEl = document.getElementById('outrigger-slider');
+    const labelEl = document.getElementById('outrigger-slider-label');
+    if (sliderEl && labelEl) {
+        if (!isAnySelected) {
+            labelEl.textContent = '未選択';
+        } else {
+            const firstLevel = Number(outriggerStates[selectedKeys[0]]) || 1;
+            const allSame = selectedKeys.every(k => Number(outriggerStates[k]) === firstLevel);
+            sliderEl.value = String(firstLevel);
+            labelEl.textContent = allSame
+                ? getOutriggerSliderLabelText(firstLevel)
+                : '複数値あり';
+        }
+    }
 
     const levels = positions.map(pos => Number(outriggerStates[pos]) || 1);
     minFrontNumber = Math.min(levels[0], levels[1]);
@@ -245,6 +292,38 @@ function syncOutriggerSelectLockState() {
     minRightNumber = Math.min(levels[1], levels[3]);
     minLeftNumber  = Math.min(levels[0], levels[2]);
     outriggerLength = levels;
+}
+
+function syncSliderToSelectedOutriggers() {
+    const positions = ['fl', 'fr', 'rl', 'rr'];
+    const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos));
+    const isAnySelected = selectedKeys.length > 0;
+    setOutriggerSelectEnabled(isAnySelected);
+
+    const sliderEl = document.getElementById('outrigger-slider');
+    const labelEl = document.getElementById('outrigger-slider-label');
+
+    // 内部の最小段数（旋回角度・定格荷重判定で使用）を常に最新化
+    const levels = positions.map(pos => Number(outriggerStates[pos]) || 1);
+    minFrontNumber = Math.min(levels[0], levels[1]);
+    minRearNumber  = Math.min(levels[2], levels[3]);
+    minRightNumber = Math.min(levels[1], levels[3]);
+    minLeftNumber  = Math.min(levels[0], levels[2]);
+    outriggerLength = levels;
+
+    if (!sliderEl || !labelEl) return;
+
+    if (!isAnySelected) {
+        labelEl.textContent = '未選択';
+        return;
+    }
+
+    // 複数選択時は最小張出（または先頭選択）にスライダー長さを合わせる
+    const targetLevel = Math.min(...selectedKeys.map(k => Number(outriggerStates[k]) || 1));
+    const allSame = selectedKeys.every(k => (Number(outriggerStates[k]) || 1) === targetLevel);
+
+    sliderEl.value = String(targetLevel);
+    labelEl.textContent = getOutriggerSliderLabelText(targetLevel);
 }
 
 function toggleOutriggerSelection(pos) {
@@ -255,8 +334,8 @@ function toggleOutriggerSelection(pos) {
         selectedOutriggerPositions.add(pos);
     }
     syncAllOutriggerVisuals();
+    syncSliderToSelectedOutriggers();
 }
-
 
 function toggleAllOutriggersSelection() {
     const positions = ['fl', 'fr', 'rl', 'rr'];
@@ -267,10 +346,44 @@ function toggleAllOutriggersSelection() {
         positions.forEach(pos => selectedOutriggerPositions.add(pos));
     }
     syncAllOutriggerVisuals();
+    syncSliderToSelectedOutriggers();
 }
 
 
+// 指定した2本（例: ['fl', 'fr']）をまとめてトグル選択
+function toggleOutriggerPairSelection(pairKeys) {
+    if (!Array.isArray(pairKeys) || pairKeys.length === 0) return;
 
+    const validKeys = pairKeys.filter(k => ['fl', 'fr', 'rl', 'rr'].includes(k));
+    const allPairSelected = validKeys.every(k => selectedOutriggerPositions.has(k));
+
+    if (allPairSelected) {
+        validKeys.forEach(k => selectedOutriggerPositions.delete(k));
+    } else {
+        validKeys.forEach(k => selectedOutriggerPositions.add(k));
+    }
+
+    syncAllOutriggerVisuals();
+    syncSliderToSelectedOutriggers();
+    syncOutriggerPairButtonsState();
+}
+
+// 上下左右ボタンの .is-selected 状態を現在の選択状態に同期
+function syncOutriggerPairButtonsState() {
+    const pairs = {
+        top:    ['fl', 'fr'],
+        bottom: ['rl', 'rr'],
+        left:   ['fl', 'rl'],
+        right:  ['fr', 'rr']
+    };
+
+    document.querySelectorAll('.outrigger-side-btn[data-side]').forEach(btn => {
+        const side = btn.dataset.side;
+        const keys = pairs[side] || [];
+        const isActive = keys.length > 0 && keys.every(k => selectedOutriggerPositions.has(k));
+        btn.classList.toggle('is-selected', isActive);
+    });
+}
 
 
 
@@ -287,8 +400,10 @@ function syncOutriggerOverviewSvg() {
     ];
 
     const cx = 90;
-    const baseOffsetX = 14;
-    const maxSpanX = 38;
+    const isHMode = outriggerInnerMode === 'H';
+    // Hモード時は車体中央寄り(±6)からスタートし、最小(ratio=0)で車体(74..106)内に収める
+    const baseOffsetX = isHMode ? 6 : 14;
+    const maxSpanX = isHMode ? 46 : 38;
 
     positions.forEach(p => {
         const level = outriggerStates && outriggerStates[p.key] != null ? outriggerStates[p.key] : 1;
@@ -296,6 +411,7 @@ function syncOutriggerOverviewSvg() {
         const formatted = typeof formatOutriggerLevelLabel === 'function' ? formatOutriggerLevelLabel(level) : '';
         const label = formatted ? `${p.fallback}:${formatted}` : p.fallback;
         const isSelected = selectedOutriggerPositions.has(p.key);
+        const isRetractedInside = isHMode && Number(level) <= 1;
 
         const startX = cx + p.dx * baseOffsetX;
         const startY = p.yAnchor;
@@ -320,11 +436,7 @@ function syncOutriggerOverviewSvg() {
             padEl.setAttribute('stroke-width', isSelected ? '2.5' : '0');
         }
         if (txtEl) {
-            txtEl.setAttribute('x', endX + p.dx * 12);
-            txtEl.setAttribute('y', endY + 3);
-            txtEl.setAttribute('text-anchor', p.dx < 0 ? 'end' : 'start');
-            txtEl.setAttribute('fill', isSelected ? '#ffff00' : '#ffffff');
-            txtEl.textContent = label;
+            txtEl.textContent = '';
         }
         if (grpEl) {
             grpEl.classList.toggle('is-selected', isSelected);
@@ -342,6 +454,49 @@ function syncOutriggerOverviewSvg() {
     if (allTxtEl) {
         allTxtEl.setAttribute('fill', allSelected ? '#ffff00' : '#cfd6dd');
     }
+
+    // 2枚目（旋回角度）側の透過アウトリガーも同期
+    syncRotationOutriggerOverlay();
+}
+
+// 2枚目（旋回角度）上に半透明で重ねるアウトリガー4本を更新
+function syncRotationOutriggerOverlay() {
+    const ovSvg = document.getElementById('outrigger-rotation-overlay-svg');
+    if (!ovSvg) return;
+
+    const cx = 90;
+    const isHMode = outriggerInnerMode === 'H';
+    const baseOffsetX = isHMode ? 6 : 14;
+    const maxSpanX = isHMode ? 46 : 38;
+
+    const items = [
+        { key: 'fl', dx: -1, yAnchor: 70 },
+        { key: 'fr', dx:  1, yAnchor: 70 },
+        { key: 'rl', dx: -1, yAnchor: 110 },
+        { key: 'rr', dx:  1, yAnchor: 110 }
+    ];
+
+    items.forEach(p => {
+        const level = outriggerStates && outriggerStates[p.key] != null ? outriggerStates[p.key] : 1;
+        const ratio = getOutriggerRatio(level);
+        const x1 = cx + p.dx * baseOffsetX;
+        const y1 = p.yAnchor;
+        const x2 = x1 + p.dx * maxSpanX * ratio;
+        const y2 = y1;
+
+        const arm = ovSvg.querySelector(`[data-overlay-arm="${p.key}"]`);
+        const pad = ovSvg.querySelector(`[data-overlay-pad="${p.key}"]`);
+        if (arm) {
+            arm.setAttribute('x1', x1);
+            arm.setAttribute('y1', y1);
+            arm.setAttribute('x2', x2);
+            arm.setAttribute('y2', y2);
+        }
+        if (pad) {
+            pad.setAttribute('x', x2 - 5);
+            pad.setAttribute('y', y2 - 5);
+        }
+    });
 }
 
 // ボタンイベント設定
@@ -366,6 +521,27 @@ jibBtn?.addEventListener('click', () => {
 
 let timeBtn = false;
 
+// 製品情報シートの F列(index: 5) の F3〜F6(index: 2〜5) を前後入れ替え
+function swapProductInfoF3toF6(sheetData) {
+    if (!Array.isArray(sheetData)) return;
+    const colF = 5; // F列 (A=0, B=1, C=2, D=3, E=4, F=5)
+    const pairs = [
+        [2, 5], // F3 ↔ F6
+        [3, 4]  // F4 ↔ F5
+    ];
+
+    pairs.forEach(([r1, r2]) => {
+        if (!sheetData[r1] || !sheetData[r2]) return;
+        const v1 = sheetData[r1][colF];
+        const v2 = sheetData[r2][colF];
+        // F4・F5はどちらか一方でも値がある場合のみ入れ替える
+        if (r1 === 3 && (v1 === undefined || v1 === '') && (v2 === undefined || v2 === '')) {
+            return;
+        }
+        sheetData[r1][colF] = v2;
+        sheetData[r2][colF] = v1;
+    });
+}
 
 
 async function loadCraneBaseData(model) {
@@ -390,7 +566,11 @@ try {
     const toRad = (deg) => (deg * Math.PI) / 180;
 
    BaseData = data["製品情報"];
-    const DDData = data["描画情報"];
+   swapProductInfoF3toF6(BaseData);
+   DDData = data["描画情報"];
+   outriggerInnerMode = resolveOutriggerInnerMode(BaseData);
+   updateEngineRoom(BaseData, DDData);
+ 
     
     J0Data = data["J0"];
     DAData = data["危険角度"];
@@ -446,6 +626,12 @@ if (slJibDisplay) {
 
 
     
+    
+ rawWidth=DDData[4][10];
+ rawHeight=DDData[6][10];
+ rawFrontX=BaseData[2][11];
+ rawRearX=BaseData[1][11];
+ rawPosY=DDData[1][10];
     
    
 
@@ -628,6 +814,9 @@ updateOutriggerBtnLabels();
         circle.setAttribute('r', tireD);
         circle.setAttribute('cy', -tireY);
     });
+    captureCarrierBase();
+
+    updateEngineRoom(BaseData, DDData);
 
     $('crane-chart')?.setAttribute('viewBox', '0 0 ' + (MaxHolizon) + ' ' + (MaxHight));
     $('boom-slider')?.setAttribute('max', BoomMaxAngle);
@@ -1061,8 +1250,8 @@ if(lengthSlider){
         if (WorkingRadius) {
             WorkingRadius.textContent = WRval.toFixed(1).padStart(4, ' ');
 
-            if(RadiusORAngle==1&&jibB==0){
-                MaxWeit(parseFloat(WorkingRadius.textContent));//定格荷重
+            if (RadiusORAngle == 1) {
+                MaxWeit(WRval); // 定格荷重（ブーム・ジブ変更時に即座に更新）
             }
         }
 
@@ -1080,46 +1269,49 @@ if(lengthSlider){
 
 // アウトリガー
 try {
-    const maxNum = Number(outriggerNumber) || 3;
-    let outriggerList = [];
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+    const outriggerSliderEl = document.getElementById('outrigger-slider');
+    const ticksEl = document.getElementById('outrigger-slider-ticks');
 
-    for (let i = maxNum + 1; i >= 1; i--) {
-        let labelText;
-        const row = BaseData[11 + i];
-        const distanceVal = row && row[3] != null ? Number(row[3]) / 1000 : '';
-
-        if (i === maxNum + 1) {
-            labelText = "未選択";
-        } else if (i === maxNum) {
-            labelText = `最大${distanceVal !== '' ? ` (${distanceVal}m)` : ''}`;
-        } else if (i === 1) {
-            labelText = `最小${distanceVal !== '' ? ` (${distanceVal}m)` : ''}`;
-        } else {
-            labelText = `中間${distanceVal !== '' ? ` (${distanceVal}m)` : ''}`;
-        }
-
-        outriggerList.push({
-            value: String(i),
-            label: labelText
-        });
+    if (outriggerSliderEl) {
+        outriggerSliderEl.min = '1';
+        outriggerSliderEl.max = String(maxNum);
+        outriggerSliderEl.step = '1';
+        outriggerSliderEl.value = '1';
     }
 
-    const selectEl = document.getElementById('outrigger-select');
-    if (selectEl) {
-        selectEl.innerHTML = '';
-        const fragment = document.createDocumentFragment();
-        outriggerList.forEach((item) => {
-            const option = document.createElement('option');
-            option.value = item.value;
-            option.textContent = item.label;
-            fragment.appendChild(option);
+    if (ticksEl) {
+    ticksEl.innerHTML = '';
+    for (let i = 1; i <= maxNum; i++) {
+        const span = document.createElement('span');
+        span.dataset.level = String(i);
+        span.style.cursor = 'pointer';
+        if (i === 1) span.textContent = '最小';
+        else if (i === maxNum) span.textContent = '最大';
+        else span.textContent = `${i}`;
+
+        span.addEventListener('click', (e) => {
+            e.stopPropagation();
+            applyOutriggerLevelToSelected(i);
         });
-        selectEl.appendChild(fragment);
-        selectEl.value = String(maxNum + 1);
-        syncOutriggerSelectLockState();
-    } else {
-        console.warn('#outrigger-select が見つかりませんでした');
+
+        ticksEl.appendChild(span);
     }
+}
+
+    function applyOutriggerLevelToSelected(levelNum) {
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+    const num = Math.max(1, Math.min(maxNum, Number(levelNum)));
+    if (selectedOutriggerPositions.size === 0 || Number.isNaN(num)) return;
+
+    const sliderEl = document.getElementById('outrigger-slider');
+    if (sliderEl) {
+        sliderEl.value = String(num);
+        sliderEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+}
+
+    syncOutriggerSelectLockState();
 } catch (error) {
     console.error('アウトリガーデータの読み込みに失敗しました:', error);
 }
@@ -1131,29 +1323,45 @@ const outriggerSelect = document.getElementById('outrigger-select');
 // 各個ボタンのクリック（トグルON/OFF）
 outriggerBtns.forEach(btn => {
     btn.addEventListener('click', (e) => {
+        const pos = e.currentTarget.dataset.position;
+        if (!pos || pos === 'all') return;
+
         e.currentTarget.classList.toggle('selected');
+        if (e.currentTarget.classList.contains('selected')) {
+            selectedOutriggerPositions.add(pos);
+        } else {
+            selectedOutriggerPositions.delete(pos);
+        }
+
         updateAllBtnState();
         logCurrentSelection('ボタン操作');
+        syncAllOutriggerVisuals();
+        syncSliderToSelectedOutriggers();
     });
 });
 
-// ALLボタンのクリック（全選択 / 全解除）
 if (allBtn) {
     allBtn.addEventListener('click', () => {
+        const positions = ['fl', 'fr', 'rl', 'rr'];
         const allSelected = Array.from(outriggerBtns).every(btn => btn.classList.contains('selected'));
 
+        selectedOutriggerPositions.clear();
         outriggerBtns.forEach(btn => {
             if (allSelected) {
-                btn.classList.remove('selected'); // 全解除
+                btn.classList.remove('selected');
             } else {
-                btn.classList.add('selected');    // 全選択
+                btn.classList.add('selected');
+                const pos = btn.dataset.position;
+                if (positions.includes(pos)) {
+                    selectedOutriggerPositions.add(pos);
+                }
             }
         });
 
-      
-
         updateAllBtnState();
         logCurrentSelection('ALLボタン操作');
+        syncAllOutriggerVisuals();
+        syncSliderToSelectedOutriggers();
     });
 }
 
@@ -1195,6 +1403,8 @@ if (outriggerSelect) {
 
 
 
+
+
 // ★ 3. 選択状態(1/0)と、保持している各アウトリガーの数値を出力する関数
 function logCurrentSelection(actionType) {
     const positions = ['fl', 'fr', 'rl', 'rr'];
@@ -1218,11 +1428,7 @@ function logCurrentSelection(actionType) {
     // 1つでも1があれば true
     const isAnySelected = detailList.some(item => item.isSelected === 1);
 
-    // ② UIロック制御（簡略版）
-    const selectEl = document.getElementById('outrigger-select');
-    if (selectEl) {
-        selectEl.disabled = !isAnySelected;
-    }
+
 
     // 旋回角度用
     outriggerLength = detailList.map(item => Number(item.level));
@@ -1238,27 +1444,9 @@ function logCurrentSelection(actionType) {
 }
 
 
-// 段数（level）からボタン表示用ラベル（min / 1, 2... / MAX）を返す
-function formatOutriggerLevelLabel(level) {
-    const num = Number(level);
-    const maxNum = Number(outriggerNumber) || 1;
-    if (Number.isNaN(num)) return '';
-    if (num >= maxNum) return 'MAX';
-    if (num <= 1) return 'min';
-    return String(num - 1);
-}
 
-// fl / fr / rl / rr の各ボタンに現在の張出幅ラベルを表示
-function updateOutriggerBtnLabels() {
-    const positions = ['fl', 'fr', 'rl', 'rr'];
-    positions.forEach(pos => {
-        const btn = document.querySelector(`.outrigger-btn[data-position="${pos}"]`);
-        if (!btn) return;
-        const level = outriggerStates ? outriggerStates[pos] : outriggerNumber;
-        btn.textContent = formatOutriggerLevelLabel(level);
-    });
-}
-   
+
+
 
     slider?.dispatchEvent(new Event('input'));
     lengthSlider?.dispatchEvent(new Event('input'));
@@ -1290,126 +1478,312 @@ function updateOutriggerBtnLabels() {
 let reRodeMaxWeit =0;
 
 //定格荷重
-function MaxWeit(judgeVal){
-    //作業半径　or 作業角度　の縦方向の情報　位置　0スタート
-
-
-
-
-if(judgeVal==undefined){
-    judgeVal=Number(document.getElementById('working-radius').textContent);
-}
-
-    const rowVal= valForJadge.findIndex(val => val >= judgeVal)+2;
-    let weight;
-    if(WeightJadge=="undefined"){
-        WeightJadge=0;
+function MaxWeit(judgeVal) {
+    if (judgeVal == undefined) {
+        judgeVal = Number(document.getElementById('working-radius').textContent);
     }
 
-if(reRodeMaxWeit===0){
-    CabinAngle();
-}
+    const rowVal = valForJadge.findIndex(val => val >= judgeVal) + 2;
+    let weight = "";
+    if (WeightJadge == "undefined" || WeightJadge === undefined) {
+        WeightJadge = 0;
+    }
 
+    if (reRodeMaxWeit === 0) {
+        CabinAngle();
+    }
 
- //J0
-    if(jibB==0){
-        if(WeightJadge==0){//前方吊りでない
-            colVal=2+(outriggerNumber-colVal1)*BN+colVal2;
-            if(2<=rowVal&&rowVal<=valForJadge.length&&2<=colVal&&colVal<=(BN*outriggerNumber+2)){
-                weight=J0Data[rowVal][colVal];
-            }else{
-                weight="";
+    if (jibB == 0) {
+        if (WeightJadge == 0) { // 側方（前方・後方吊りでない）
+            colVal = 2 + (outriggerNumber - colVal1) * BN + colVal2;
+            if (2 <= rowVal && rowVal <= valForJadge.length && 2 <= colVal && colVal <= (BN * outriggerNumber + 2)) {
+                weight = J0Data[rowVal][colVal];
+            } else {
+                weight = "";
             }
-        }else{//前方吊り
-weight="未設定 1";//ここ
+        } else { // 前方・後方吊り（アウトリガー張り出し最大値を適用）
+            const maxOutrigger = Number(outriggerNumber) || 1;
+            const maxColVal = 2 + (maxOutrigger - maxOutrigger) * BN + colVal2;
+            if (2 <= rowVal && rowVal <= valForJadge.length && 2 <= maxColVal && maxColVal <= (BN * maxOutrigger + 2)) {
+                weight = J0Data[rowVal][maxColVal];
+            } else {
+                weight = "";
+            }
         }
-    }else{//ジブモード
-       weight="未設定 2";//ここ
+    } else { // ジブモード（jibB == 1）
+        // ※ ジブ用荷重テーブルがある場合はここでジブ長・作業半径・角度等から算出して weight に代入
+        weight = "未設定 2";
     }
 
-    //定格荷重　表示
-    MaxWeight.textContent=weight;
-  reRodeMaxWeit=0;
-
+    if (MaxWeight) {
+        MaxWeight.textContent = weight;
+    }
+    reRodeMaxWeit = 0;
 }
-
-
 
 
 let DA;
 
-//危険角度
-function dengerAngle(){
-
+// 危険角度
+function dengerAngle() {
     if (isInitializing) {
         return;
     }
-    
-    
-    if(jibB==0){
-        DA=DAData[4][(outriggerNumber-colVal1)*BN+colVal2+1];        
-    }else{
 
+    if (jibB == 0) {
+        const maxOutrigger = Number(outriggerNumber) || 1;
+        const effectiveOutrigger = (WeightJadge == 1 || WeightJadge == 2) ? maxOutrigger : colVal1;
+        const safeBoomCol = Math.max(0, Number(colVal2) || 0);
+        const colIndex = (maxOutrigger - effectiveOutrigger) * BN + safeBoomCol + 1;
+
+        const rawDA = DAData?.[4]?.[colIndex];
+        const parsedDA = Number(rawDA);
+        DA = (rawDA !== '' && rawDA !== null && rawDA !== undefined && !Number.isNaN(parsedDA))
+            ? parsedDA
+            : (Number(minAngle) || 0);
+    } else {
 
     }
-
- 
-   
-    
-    
 }
 
+// 製品情報 B31（0-indexed: 30行目, 1列目）が 0 かどうか
+function isFrontAllWhenMaxEnabled() {
+    if (!Array.isArray(BaseData)) return false;
+    const raw = BaseData[30]?.[1];
+    if (raw === '' || raw === null || raw === undefined) return false;
+    return Number(raw) === 0;
+}
 
-//旋回角度
-function CabinAngle(){
+// 4本すべてが最大張出段数に達しているか
+function areAllOutriggersMax() {
+    const maxNum = Math.max(1, Number(outriggerNumber) || 1);
+    const keys = ['fl', 'fr', 'rl', 'rr'];
+    return keys.every(k => (Number(outriggerStates?.[k]) || 1) >= maxNum);
+}
 
-cabinAngle=document.getElementById('cabin-slider').value
-FrontAngle=BaseData[1+minFrontNumber][30+minRearNumber];
-RearAngle=BaseData[15+minFrontNumber][30+minRearNumber];
+// 全周を前方吊り扱いにする条件（B31 === 0 かつ アウトリガー全最大）
+function isFullCircleFrontActive() {
+    return isFrontAllWhenMaxEnabled() && areAllOutriggersMax();
+}
 
-    
-    switch (true){
-    case cabinAngle <= 45 || 315 < cabinAngle :
-        colVal1=minFrontNumber;
-    break;
+// 前方領域・後方領域の「中心からの片側角度（°）」を取得
+function getFrontRearAreaAngle(isRear, frontLevel, rearLevel) {
+    if (isFullCircleFrontActive()) {
+        return isRear ? 0 : 180;
+    }
+    if (!Array.isArray(BaseData) || BaseData.length === 0) return 0;
 
-    case 45 < cabinAngle && cabinAngle <=135:
-        colVal1=minRightNumber;
-    break;
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+    const fLevel = Math.max(1, Math.min(maxNum, Number(frontLevel) || 1));
+    const rLevel = Math.max(1, Math.min(maxNum, Number(rearLevel) || 1));
 
-    case 135 < cabinAngle && cabinAngle <=225:
-        colVal1=minRearNumber;
-    break;
+    const fOffset = Math.round(((fLevel - 1) / (maxNum - 1)) * 3);
+    const rOffset = Math.round(((rLevel - 1) / (maxNum - 1)) * 3);
 
-    case 225 < cabinAngle && cabinAngle <=315:
-        colVal1=minLeftNumber;
-    break;
-}   
+    const rowIdx = (isRear ? 16 : 2) + fOffset;
+    const colIdx = 31 + rOffset;
 
-   //前方・後方吊り　判定
+    const val = Number(BaseData[rowIdx]?.[colIdx]);
+    return Number.isNaN(val) ? 0 : Math.max(0, val);
+}
 
-        if(FrontMode==0){//前方吊りの有無
-            
-            if(cabinAngle<=FrontAngle||(180-RearAngle)<=cabinAngle&&cabinAngle<=(180+RearAngle)||cabinAngle>=(360-FrontAngle)){
-                WeightJadge=1;//最大張り出しでの定格荷重　適用
-            }else{
-                WeightJadge=0;//最大張り出しでの定格荷重　不適用
-               
+// 旋回角度が「前方範囲」「後方範囲」「側方範囲」のどれに入るかを判定
+function getZoneType(deg, frontDeg, rearDeg) {
+    if (isFullCircleFrontActive()) {
+        return 'front';
+    }
+
+    const angle = (((Number(deg) % 360) + 360) % 360);
+    const f = (frontDeg !== undefined && frontDeg !== null && !Number.isNaN(Number(frontDeg)))
+        ? Number(frontDeg)
+        : 90;
+    const r = (rearDeg !== undefined && rearDeg !== null && !Number.isNaN(Number(rearDeg)))
+        ? Number(rearDeg)
+        : 90;
+
+    if (f >= 180) return 'front';
+
+    // 前方範囲（0°中心 ±f°、デフォルト90°）
+    const isFront = (angle <= f) || (angle >= 360 - f);
+    if (isFront) return 'front';
+
+    // 後方範囲（180°中心 ±r°、デフォルト90°）
+    const isRear = (angle >= 180 - r) && (angle <= 180 + r);
+    if (isRear) return 'rear';
+
+    return 'side';
+}
+
+// 旋回図（中心 (cx, cy), 半径 r）の角度（0°=上/12時, 時計回り）から SVG 座標を返す
+function getRotationSvgPoint(cx, cy, r, deg) {
+    const rad = (Number(deg) * Math.PI) / 180;
+    return {
+        x: cx + r * Math.sin(rad),
+        y: cy - r * Math.cos(rad)
+    };
+}
+
+// 中心角 centerDeg を中心に ±halfAngleDeg の扇形 SVG path を生成
+function describeSectorFromCenter(cx, cy, r, centerDeg, halfAngleDeg) {
+    const half = Math.max(0, Number(halfAngleDeg) || 0);
+    if (half <= 0) return '';
+    if (half >= 180) {
+        return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.001} ${cy - r} Z`;
+    }
+
+    const startDeg = centerDeg - half;
+    const endDeg = centerDeg + half;
+    const pStart = getRotationSvgPoint(cx, cy, r, startDeg);
+    const pEnd = getRotationSvgPoint(cx, cy, r, endDeg);
+    const largeArcFlag = (half * 2) > 180 ? 1 : 0;
+
+    return [
+        `M ${cx} ${cy}`,
+        `L ${pStart.x.toFixed(2)} ${pStart.y.toFixed(2)}`,
+        `A ${r} ${r} 0 ${largeArcFlag} 1 ${pEnd.x.toFixed(2)} ${pEnd.y.toFixed(2)}`,
+        'Z'
+    ].join(' ');
+}
+
+// 前方吊り（0°基準）・後方吊り（180°基準）の扇形をモーダルSVGに反映（色は前方=赤系 / 後方=青系）
+function syncFrontRearZoneSectors() {
+    const cx = 90;
+    const cy = 90;
+    const r = 64;
+
+    const fullFront = isFullCircleFrontActive();
+    const frontHalf = fullFront ? 180 : Math.max(0, Number(FrontAngle) || 0);
+    const rearHalf  = fullFront ? 0   : Math.max(0, Number(RearAngle) || 0);
+
+    const frontPathD = describeSectorFromCenter(cx, cy, r, 0, frontHalf);
+    const rearPathD  = describeSectorFromCenter(cx, cy, r, 180, rearHalf);
+
+    const svgTargets = [
+        document.getElementById('outrigger-overview-svg'),
+        document.getElementById('cabin-rotation-svg')
+    ];
+
+    svgTargets.forEach(svg => {
+        if (!svg) return;
+
+        let zoneGroup = svg.querySelector('.front-rear-zone-layer');
+        if (!zoneGroup) {
+            zoneGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            zoneGroup.setAttribute('class', 'front-rear-zone-layer');
+            zoneGroup.style.pointerEvents = 'none';
+
+            // 前方（赤系）
+            const frontPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            frontPath.setAttribute('class', 'zone-sector-front');
+            frontPath.setAttribute('fill', 'rgba(255, 120, 120, 0.26)');
+            frontPath.setAttribute('stroke', 'rgba(255, 120, 120, 0.55)');
+            frontPath.setAttribute('stroke-width', '1');
+
+            // 後方（青系）
+            const rearPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            rearPath.setAttribute('class', 'zone-sector-rear');
+            rearPath.setAttribute('fill', 'rgba(130, 155, 255, 0.28)');
+            rearPath.setAttribute('stroke', 'rgba(130, 155, 255, 0.55)');
+            rearPath.setAttribute('stroke-width', '1');
+
+            zoneGroup.appendChild(frontPath);
+            zoneGroup.appendChild(rearPath);
+
+            const baseCircle = svg.querySelector('circle');
+            if (baseCircle && baseCircle.nextSibling) {
+                svg.insertBefore(zoneGroup, baseCircle.nextSibling);
+            } else {
+                svg.appendChild(zoneGroup);
             }
-        }else{
-
-            alert("未設定");//消すな
         }
 
-        
-dengerAngle();
+        const frontEl = zoneGroup.querySelector('.zone-sector-front');
+        const rearEl  = zoneGroup.querySelector('.zone-sector-rear');
 
-reRodeMaxWeit=1;
-MaxWeit();
-syncCabinRotationUI();
+        if (frontEl) {
+            frontEl.setAttribute('d', frontPathD);
+            frontEl.style.display = frontPathD ? '' : 'none';
+        }
+        if (rearEl) {
+            rearEl.setAttribute('d', rearPathD);
+            rearEl.style.display = rearPathD ? '' : 'none';
+        }
+    });
 }
 
+// モーダル下部の表示テキスト
+function getCabinSectorLabel(deg) {
+    const angle = Math.round(((Number(deg) % 360) + 360) % 360);
+    const zone = getZoneType(angle, FrontAngle, RearAngle);
 
+    if (zone === 'front') return '前方';
+    if (zone === 'rear')  return '後方';
+    return '側方';
+}
+
+// 旋回角度・ゾーン・張出段数から定格荷重と危険角度を同期
+function CabinAngle() {
+    cabinAngle = Number(document.getElementById('cabin-slider').value) || 0;
+    const normAngle = ((cabinAngle % 360) + 360) % 360;
+
+
+    FrontAngle = getFrontRearAreaAngle(false, minFrontNumber, minRearNumber);
+    RearAngle  = getFrontRearAreaAngle(true,  minFrontNumber, minRearNumber);
+    syncFrontRearZoneSectors();
+
+    switch (true) {
+        case normAngle <= 45 || 315 < normAngle:
+            colVal1 = minFrontNumber;
+            break;
+        case 45 < normAngle && normAngle <= 135:
+            colVal1 = minRightNumber;
+            break;
+        case 135 < normAngle && normAngle <= 225:
+            colVal1 = minRearNumber;
+            break;
+        case 225 < normAngle && normAngle <= 315:
+            colVal1 = minLeftNumber;
+            break;
+    }
+
+const zone = getZoneType(normAngle, FrontAngle, RearAngle);
+
+    if (FrontMode == 0) {
+        if (zone === 'front') {
+            WeightJadge = 1; // 前方吊り
+            colVal1 = minFrontNumber;
+        } else if (zone === 'rear') {
+            WeightJadge = 2; // 後方吊り
+            colVal1 = minRearNumber;
+       } else {
+            // 前方・後方以外は側方吊り
+            WeightJadge = 0;
+
+            if (normAngle > 0 && normAngle < 180) {
+                // 右側領域（右前 fr と右後ろ rr の小さい方）
+                colVal1 = minRightNumber;
+            } else if (normAngle > 180 && normAngle < 360) {
+                // 左側領域（左前 fl と左後ろ rl の小さい方）
+                colVal1 = minLeftNumber;
+            } else {
+                // 0° / 180° ちょうどに該当した場合のフォールバック
+                colVal1 = Math.min(minLeftNumber, minRightNumber);
+            }
+        }
+    } else {
+        alert("未設定"); // 消すな
+    }
+
+    dengerAngle();
+    reRodeMaxWeit = 1;
+    MaxWeit();
+    if (typeof initArcSlider === 'function') {
+        initArcSlider();
+    }
+    syncCabinRotationUI();
+    updateCarrierTurnProjection(normAngle);
+    updateEngineRoom(getEngineRoomZone(normAngle));
+}
 
 function resetAllBoomLength() {
     document.querySelectorAll('[id^="boom-line-"]:not(#boom-line-1)').forEach(line => line.setAttribute('x2', 0));
@@ -1578,6 +1952,8 @@ function bringToFront(dialogEl) {
             const isClickOnTrigger = 
                 (boomGroup && boomGroup.contains(e.target)) ||
                 (BoomTrigger && BoomTrigger.contains(e.target));
+
+                refreshAfterOutriggerChange();
 
             if (!isClickInsideDialog && !isClickOnTrigger) {
                 dialog.close();
@@ -1947,6 +2323,9 @@ function makeElementDraggable(dialogEl, headerEl) {
             const isPowerTrainClick = e.target.closest('#power-train');
 
             if (!isClickInside && !isPowerTrainClick) {
+                if (dialogEl.id === 'outrigger-dialog') {
+                    clearOutriggerSelection();
+                }
                 dialogEl.removeAttribute('open');
             }
         });
@@ -1968,7 +2347,8 @@ function makeElementDraggable(dialogEl, headerEl) {
     // 開く処理
     if (powerTrainEl && outriggerDialog) {
         powerTrainEl.addEventListener('click', (e) => {
-            document.getElementById('outrigger-select').disabled = true;
+            selectedOutriggerPositions.clear();
+            syncAllOutriggerVisuals();
             if (typeof outriggerBtns !== 'undefined' && outriggerBtns) {
                 outriggerBtns.forEach(btn => {
                     if (btn) btn.classList.remove('selected');
@@ -1984,6 +2364,7 @@ function makeElementDraggable(dialogEl, headerEl) {
     // 閉じる処理
     if (outriggerCloseBtn && outriggerDialog) {
         outriggerCloseBtn.addEventListener('click', () => {
+            clearOutriggerSelection();
             outriggerDialog.removeAttribute('open');
         });
     }
@@ -2273,22 +2654,79 @@ function updateDangerousAngleCache() {
   cachedLimitIndex = targetArray.findIndex(val => val > valForJadge);
 }
 
-// outriggerList などの change イベントリスナー内で実行
-const outriggerSelect = document.getElementById('outriggerList');
-if (outriggerSelect) {
-  outriggerSelect.addEventListener('change', () => {
-    // 既存の処理...
-    updateDangerousAngleCache(); // 条件変更時のみ1回実行
-    
-  });
+
+// 段数（level）からボタン表示用ラベル（min / 1, 2... / MAX）を返す
+function formatOutriggerLevelLabel(level) {
+    const num = Number(level);
+    const maxNum = Number(outriggerNumber) || 1;
+    if (Number.isNaN(num)) return '';
+    if (num >= maxNum) return 'MAX';
+    if (num <= 1) return 'min';
+    return String(num - 1);
 }
 
+// fl / fr / rl / rr の各ボタンに現在の張出幅ラベルを表示
+function updateOutriggerBtnLabels() {
+    const positions = ['fl', 'fr', 'rl', 'rr'];
+    positions.forEach(pos => {
+        const btn = document.querySelector(`.outrigger-btn[data-position="${pos}"]`);
+        if (!btn) return;
+        const level = outriggerStates ? outriggerStates[pos] : outriggerNumber;
+        btn.textContent = formatOutriggerLevelLabel(level);
+    });
+}
 
+function refreshAfterOutriggerChange() {
+    const positions = ['fl', 'fr', 'rl', 'rr'];
+    const levels = positions.map(pos => Number(outriggerStates[pos]) || 1);
+    outriggerLength = levels;
+    minFrontNumber = Math.min(levels[0], levels[1]);
+    minRearNumber  = Math.min(levels[2], levels[3]);
+    minRightNumber = Math.min(levels[1], levels[3]);
+    minLeftNumber  = Math.min(levels[0], levels[2]);
 
+    syncOutriggerOverviewSvg();
+    syncRotationOutriggerOverlay();
+    syncCabinRotationUI();
+    updateOutriggerBtnLabels();
+    syncSliderToSelectedOutriggers();
 
+    if (!isInitializing) {
+        if (typeof CabinAngle === 'function') {
+            CabinAngle(); // 内部で dengerAngle() と MaxWeit() が呼ばれる
+        } else {
+            dengerAngle();
+            MaxWeit();
+        }
+        // 円弧スライダーの危険角度（赤・黄ゾーン）表示も更新
+        if (typeof initArcSlider === 'function') {
+            initArcSlider();
+        }
+    }
 
+    
+}
 
+// outriggerList などの change イベントリスナー内で実行
+const outriggerSlider = document.getElementById('outrigger-slider');
+if (outriggerSlider && !outriggerSlider.dataset.boundSync) {
+    outriggerSlider.dataset.boundSync = '1';
+    outriggerSlider.addEventListener('input', () => {
+        if (selectedOutriggerPositions.size === 0) return;
 
+        const selectedNum = Number(outriggerSlider.value);
+        const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+        if (Number.isNaN(selectedNum) || selectedNum < 1 || selectedNum > maxNum) return;
+
+        selectedOutriggerPositions.forEach(pos => {
+            if (Object.prototype.hasOwnProperty.call(outriggerStates, pos)) {
+                outriggerStates[pos] = selectedNum;
+            }
+        });
+
+        refreshAfterOutriggerChange();
+    });
+}
 
 
 const boomSlider = document.getElementById('boom-slider');
@@ -2891,18 +3329,6 @@ function changeJibLengthSliderValue(delta) {//ここ
 
 
 
-// 旋回角度（0〜360°）の方位・吊り判定ラベルを取得
-function getCabinSectorLabel(deg) {
-    const angle = ((Number(deg) % 360) + 360) % 360;
-    let dir = '前方';
-    if (angle <= 45 || angle > 315) dir = '前方';
-    else if (angle <= 135) dir = '側方';
-    else if (angle <= 225) dir = '後方';
-    else dir = '側方';
-
-
-    return `${dir}`;
-}
 
 // 2枚目（旋回角度）のSVG・数値・スライダーを同期
 function syncCabinRotationUI() {
@@ -2919,11 +3345,16 @@ function syncCabinRotationUI() {
     if (popupRange && Math.abs(parseFloat(popupRange.value) - angle) > 0.01) {
         popupRange.value = angle;
     }
+
+    const zone = getZoneType(angle, FrontAngle, RearAngle);
+
     if (degText) {
-        degText.textContent = `${angle.toFixed(0)}°`;
+        degText.textContent = '';
+        degText.style.display = 'none';
     }
     if (sectorText) {
-        sectorText.textContent = getCabinSectorLabel(angle);
+        const sectorLabel = getCabinSectorLabel(angle);
+        sectorText.textContent = `${sectorLabel}\u3000${angle.toFixed(0)}°`;
     }
 
     // 0°を上（12時方向）とし、時計回りに回転（SVG座標系：上=(0,-r), 右=(r,0)）
@@ -2980,6 +3411,24 @@ function syncCabinRotationUI() {
             }
         });
     }
+
+    const overlayPointer = document.getElementById('overlay-cabin-boom-pointer');
+    const overlayTip = document.getElementById('overlay-cabin-boom-tip');
+    const overlayDeg = document.getElementById('outrigger-overlay-deg');
+
+    if (overlayPointer) {
+        overlayPointer.setAttribute('x1', tailX);
+        overlayPointer.setAttribute('y1', tailY);
+        overlayPointer.setAttribute('x2', tipX);
+        overlayPointer.setAttribute('y2', tipY);
+    }
+    if (overlayTip) {
+        overlayTip.setAttribute('cx', tipX);
+        overlayTip.setAttribute('cy', tipY);
+    }
+    if (overlayDeg) {
+        overlayDeg.textContent = `${angle.toFixed(0)}°`;
+    }
 }
 
 // 旋回角度を更新して既存処理（CabinAngle）へ反映
@@ -3015,81 +3464,114 @@ function initOutriggerPagedDialog() {
     const overviewBox = document.createElement('div');
     overviewBox.className = 'outrigger-overview-wrap';
     overviewBox.innerHTML = `
-        <svg id="outrigger-overview-svg" class="cabin-rotation-svg" viewBox="0 0 180 180" aria-label="アウトリガー張出図">
-            <circle cx="90" cy="90" r="64" fill="#181c20" stroke="#4a5562" stroke-width="2" />
-            <line x1="90" y1="18" x2="90" y2="30" stroke="#8895a5" stroke-width="2" />
-            <line x1="162" y1="90" x2="150" y2="90" stroke="#8895a5" stroke-width="2" />
-            <line x1="90" y1="162" x2="90" y2="150" stroke="#8895a5" stroke-width="2" />
-            <line x1="18" y1="90" x2="30" y2="90" stroke="#8895a5" stroke-width="2" />
-            <text x="90" y="13" fill="#cfd6dd" font-size="10" text-anchor="middle">前(0°)</text>
-            <text x="90" y="176" fill="#9aa6b2" font-size="10" text-anchor="middle">後(180°)</text>
+        <div class="cabin-stage-wrap outrigger-overview-stage">
+            <button type="button" class="outrigger-side-btn side-top" data-side="top" aria-label="前側2本を選択">前</button>
+            <button type="button" class="outrigger-side-btn side-bottom" data-side="bottom" aria-label="後側2本を選択">後</button>
+            <button type="button" class="outrigger-side-btn side-left" data-side="left" aria-label="左側2本を選択">左</button>
+            <button type="button" class="outrigger-side-btn side-right" data-side="right" aria-label="右側2本を選択">右</button>
 
-            <g class="outrigger-hit-target" data-overview-group="fl" data-pos="fl">
-                <line data-overview-arm="fl" x1="76" y1="70" x2="46" y2="46" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
-                <rect data-overview-pad="fl" x="40" y="40" width="12" height="12" rx="2" fill="#e67e22" />
-                <text data-overview-label="fl" x="34" y="36" fill="#fff" font-size="10" font-weight="bold" text-anchor="end">FL</text>
-            </g>
-
-            <g class="outrigger-hit-target" data-overview-group="fr" data-pos="fr">
-                <line data-overview-arm="fr" x1="104" y1="70" x2="134" y2="46" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
-                <rect data-overview-pad="fr" x="128" y="40" width="12" height="12" rx="2" fill="#2ecc71" />
-                <text data-overview-label="fr" x="146" y="36" fill="#fff" font-size="10" font-weight="bold" text-anchor="start">FR</text>
-            </g>
-
-            <g class="outrigger-hit-target" data-overview-group="rl" data-pos="rl">
-                <line data-overview-arm="rl" x1="76" y1="110" x2="46" y2="134" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
-                <rect data-overview-pad="rl" x="40" y="128" width="12" height="12" rx="2" fill="#e67e22" />
-                <text data-overview-label="rl" x="34" y="148" fill="#fff" font-size="10" font-weight="bold" text-anchor="end">RL</text>
-            </g>
-
-            <g class="outrigger-hit-target" data-overview-group="rr" data-pos="rr">
-                <line data-overview-arm="rr" x1="104" y1="110" x2="134" y2="134" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
-                <rect data-overview-pad="rr" x="128" y="128" width="12" height="12" rx="2" fill="#2ecc71" />
-                <text data-overview-label="rr" x="146" y="148" fill="#fff" font-size="10" font-weight="bold" text-anchor="start">RR</text>
-            </g>
-
-            <g id="outrigger-vehicle-all-trigger" class="outrigger-vehicle-hit" aria-label="全アウトリガー選択">
-                <rect id="outrigger-overview-body" x="74" y="62" width="32" height="56" rx="6" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
-                <text id="outrigger-overview-all-label" x="90" y="93" fill="#cfd6dd" font-size="9" font-weight="bold" text-anchor="middle">ALL</text>
-            </g>
-        </svg>
-    `;
-    page1.insertBefore(overviewBox, page1.firstChild);
-
-    // 2枚目コンテナ（旋回角度の描画＆操作）を作成
-    const page2 = document.createElement('div');
-    page2.id = 'outrigger-page-2';
-    page2.className = 'outrigger-page';
-    page2.innerHTML = `
-        <div class="cabin-rotation-view">
-            <svg id="cabin-rotation-svg" class="cabin-rotation-svg" viewBox="0 0 180 180" aria-label="旋回角度インジケータ">
-                <!-- 外周リング・方位目盛り（0°上, 90°右, 180°下, 270°左） -->
+            <svg id="outrigger-overview-svg" class="cabin-rotation-svg" viewBox="0 0 180 180" aria-label="アウトリガー張出図">
                 <circle cx="90" cy="90" r="64" fill="#181c20" stroke="#4a5562" stroke-width="2" />
                 <line x1="90" y1="18" x2="90" y2="30" stroke="#8895a5" stroke-width="2" />
                 <line x1="162" y1="90" x2="150" y2="90" stroke="#8895a5" stroke-width="2" />
                 <line x1="90" y1="162" x2="90" y2="150" stroke="#8895a5" stroke-width="2" />
                 <line x1="18" y1="90" x2="30" y2="90" stroke="#8895a5" stroke-width="2" />
 
-                <text x="90" y="13" fill="#cfd6dd" font-size="10" text-anchor="middle">0°</text>
-                <text x="174" y="93" fill="#9aa6b2" font-size="10" text-anchor="end">90°</text>
-                <text x="90" y="176" fill="#9aa6b2" font-size="10" text-anchor="middle">180°</text>
-                <text x="6" y="93" fill="#9aa6b2" font-size="10" text-anchor="start">270°</text>
+                <!-- ★車体（ALL）を先に書くことで、最小時にアウトリガーが上側に表示され選択できる -->
+                <g id="outrigger-vehicle-all-trigger" class="outrigger-vehicle-hit" aria-label="全アウトリガー選択">
+                    <rect id="outrigger-overview-body" x="74" y="62" width="32" height="56" rx="6" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
+                    <text id="outrigger-overview-all-label" x="90" y="93" fill="#cfd6dd" font-size="9" font-weight="bold" text-anchor="middle">ALL</text>
+                </g>
 
-                <!-- 車体（旋回台座）イメージ -->
-                <rect x="76" y="64" width="28" height="52" rx="5" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
-                <circle cx="90" cy="90" r="6" fill="#cfd6dd" />
+                <g class="outrigger-hit-target" data-overview-group="fl" data-pos="fl">
+                    <line data-overview-arm="fl" x1="76" y1="70" x2="46" y2="70" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
+                    <rect data-overview-pad="fl" x="40" y="64" width="12" height="12" rx="2" fill="#e67e22" />
+                    <text data-overview-label="fl" x="34" y="73" fill="#fff" font-size="10" font-weight="bold" text-anchor="end">FL</text>
+                </g>
 
-                <!-- 旋回方向（ブーム/上部旋回体）ライン＆先端マーカー -->
-                <line id="cabin-boom-pointer" x1="90" y1="108" x2="90" y2="26" stroke="#f39c12" stroke-width="4" stroke-linecap="round" />
-                <circle id="cabin-boom-tip" cx="90" cy="26" r="6" fill="#fff" stroke="#f39c12" stroke-width="2.5" />
+                <g class="outrigger-hit-target" data-overview-group="fr" data-pos="fr">
+                    <line data-overview-arm="fr" x1="104" y1="70" x2="134" y2="70" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
+                    <rect data-overview-pad="fr" x="128" y="64" width="12" height="12" rx="2" fill="#2ecc71" />
+                    <text data-overview-label="fr" x="146" y="73" fill="#fff" font-size="10" font-weight="bold" text-anchor="start">FR</text>
+                </g>
+
+                <g class="outrigger-hit-target" data-overview-group="rl" data-pos="rl">
+                    <line data-overview-arm="rl" x1="76" y1="110" x2="46" y2="110" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
+                    <rect data-overview-pad="rl" x="40" y="104" width="12" height="12" rx="2" fill="#e67e22" />
+                    <text data-overview-label="rl" x="34" y="113" fill="#fff" font-size="10" font-weight="bold" text-anchor="end">RL</text>
+                </g>
+
+                <g class="outrigger-hit-target" data-overview-group="rr" data-pos="rr">
+                    <line data-overview-arm="rr" x1="104" y1="110" x2="134" y2="110" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
+                    <rect data-overview-pad="rr" x="128" y="104" width="12" height="12" rx="2" fill="#2ecc71" />
+                    <text data-overview-label="rr" x="146" y="113" fill="#fff" font-size="10" font-weight="bold" text-anchor="start">RR</text>
+                </g>
             </svg>
+
+            <!-- 2枚目（旋回角度）を透過して重ねるレイヤー -->
+            <div class="outrigger-rotation-overlay" aria-hidden="true">
+                <svg class="cabin-rotation-svg" viewBox="0 0 180 180">
+                    <line id="overlay-cabin-boom-pointer" x1="90" y1="108" x2="90" y2="26" stroke="#f39c12" stroke-width="4" stroke-linecap="round" />
+                    <circle id="overlay-cabin-boom-tip" cx="90" cy="26" r="6" fill="#fff" stroke="#f39c12" stroke-width="2.5" />
+                </svg>
+                <span id="outrigger-overlay-deg" class="outrigger-overlay-badge">0°</span>
+            </div>
+        </div>
+    `;
+
+    page1.insertBefore(overviewBox, page1.firstChild);
+
+    // 2枚目コンテナ（旋回角度の描画＆操作）を作成
+    const page2 = document.createElement('div');
+    page2.id = 'outrigger-page-2';
+    page2.className = 'outrigger-page';
+   page2.innerHTML = `
+        <div class="cabin-rotation-view">
+            <div class="cabin-stage-wrap">
+                <svg id="cabin-rotation-svg" class="cabin-rotation-svg" viewBox="0 0 180 180" aria-label="旋回角度インジケータ">
+                    <!-- 外周リング・方位目盛り（0°上, 90°右, 180°下, 270°左） -->
+                    <circle cx="90" cy="90" r="64" fill="#181c20" stroke="#4a5562" stroke-width="2" />
+                    <line x1="90" y1="18" x2="90" y2="30" stroke="#8895a5" stroke-width="2" />
+                    <line x1="162" y1="90" x2="150" y2="90" stroke="#8895a5" stroke-width="2" />
+                    <line x1="90" y1="162" x2="90" y2="150" stroke="#8895a5" stroke-width="2" />
+                    <line x1="18" y1="90" x2="30" y2="90" stroke="#8895a5" stroke-width="2" />
+
+                    <text x="90" y="13" fill="#cfd6dd" font-size="10" text-anchor="middle">0°</text>
+                    <text x="174" y="93" fill="#9aa6b2" font-size="10" text-anchor="end">90°</text>
+                    <text x="90" y="176" fill="#9aa6b2" font-size="10" text-anchor="middle">180°</text>
+                    <text x="6" y="93" fill="#9aa6b2" font-size="10" text-anchor="start">270°</text>
+
+                    <!-- 車体（旋回台座）イメージ -->
+                    <rect x="76" y="64" width="28" height="52" rx="5" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
+                    <circle cx="90" cy="90" r="6" fill="#cfd6dd" />
+
+                    <!-- 旋回方向（ブーム/上部旋回体）ライン＆先端マーカー -->
+                    <line id="cabin-boom-pointer" x1="90" y1="108" x2="90" y2="26" stroke="#f39c12" stroke-width="4" stroke-linecap="round" />
+                    <circle id="cabin-boom-tip" cx="90" cy="26" r="6" fill="#fff" stroke="#f39c12" stroke-width="2.5" />
+                </svg>
+
+                <!-- 1枚目（アウトリガー張出）を透過して重ねるレイヤー -->
+                <div class="cabin-outrigger-overlay" aria-hidden="true">
+                    <svg id="outrigger-rotation-overlay-svg" class="cabin-rotation-svg" viewBox="0 0 180 180">
+                        <line data-overlay-arm="fl" x1="76" y1="70" x2="46" y2="70" stroke="#e67e22" stroke-width="3.5" stroke-linecap="round" />
+                        <rect data-overlay-pad="fl" x="41" y="65" width="10" height="10" rx="2" fill="#e67e22" />
+
+                        <line data-overlay-arm="fr" x1="104" y1="70" x2="134" y2="70" stroke="#2ecc71" stroke-width="3.5" stroke-linecap="round" />
+                        <rect data-overlay-pad="fr" x="129" y="65" width="10" height="10" rx="2" fill="#2ecc71" />
+
+                        <line data-overlay-arm="rl" x1="76" y1="110" x2="46" y2="110" stroke="#e67e22" stroke-width="3.5" stroke-linecap="round" />
+                        <rect data-overlay-pad="rl" x="41" y="105" width="10" height="10" rx="2" fill="#e67e22" />
+
+                        <line data-overlay-arm="rr" x1="104" y1="110" x2="134" y2="110" stroke="#2ecc71" stroke-width="3.5" stroke-linecap="round" />
+                        <rect data-overlay-pad="rr" x="129" y="105" width="10" height="10" rx="2" fill="#2ecc71" />
+                    </svg>
+                </div>
+            </div>
 
             <div class="cabin-angle-readout">
                 <span id="cabin-popup-deg" class="cabin-angle-deg">0°</span>
                 <span id="cabin-popup-sector" class="cabin-angle-sector">前方</span>
             </div>
-
-           
         </div>
     `;
 
@@ -3107,12 +3589,18 @@ function initOutriggerPagedDialog() {
     body.appendChild(page2);
 
     const switchPage = (pageNum) => {
+        const prevPage = page1.classList.contains('active') ? 1 : 2;
+        if (prevPage === 1 && pageNum !== 1) {
+            clearOutriggerSelection();
+        }
+
         tabBar.querySelectorAll('.outrigger-page-tab-btn').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.page === String(pageNum));
         });
         page1.classList.toggle('active', pageNum === 1);
         page2.classList.toggle('active', pageNum === 2);
         if (pageNum === 2) {
+            syncRotationOutriggerOverlay();
             syncCabinRotationUI();
         }
     };
@@ -3197,6 +3685,25 @@ function initOutriggerPagedDialog() {
         });
     }
 
+    const sidePairs = {
+        top:    ['fl', 'fr'],
+        bottom: ['rl', 'rr'],
+        left:   ['fl', 'rl'],
+        right:  ['fr', 'rr']
+    };
+
+    overviewBox.querySelectorAll('.outrigger-side-btn[data-side]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const keys = sidePairs[btn.dataset.side];
+            if (keys) {
+                toggleOutriggerPairSelection(keys);
+            }
+        });
+    });
+
+    syncOutriggerPairButtonsState();
+
    
 }
 
@@ -3204,3 +3711,233 @@ function initOutriggerPagedDialog() {
 document.addEventListener('DOMContentLoaded', () => {
     initOutriggerPagedDialog();
 });
+
+// 旋回時の車体幅スイッチング＆タイヤ背面描画の基準値を保持
+let carrierBase = null;
+
+function captureCarrierBase() {
+    const ptEl = document.getElementById('power-train');
+    const tireGroup = document.querySelector('.Tire');
+    const tireCircles = Array.from(document.querySelectorAll('.Tire circle'));
+    const rearTireEl = document.getElementById('rear-tire');
+    const frontTireEl = document.getElementById('front-tire');
+    if (!ptEl) return;
+
+    const bbox = ptEl.getBBox();
+    const firstTire = tireCircles[0];
+    const tireR = firstTire ? (parseFloat(firstTire.getAttribute('r')) || 4) : 4;
+    const tireCyAttr = firstTire ? parseFloat(firstTire.getAttribute('cy')) : NaN;
+
+    let axleY = !Number.isNaN(tireCyAttr) ? tireCyAttr : (bbox.y + bbox.height);
+    if (tireGroup && typeof tireGroup.getBBox === 'function') {
+        const tBox = tireGroup.getBBox();
+        if (tBox && Number.isFinite(tBox.y) && Number.isFinite(tBox.height) && (tBox.width > 0 || tBox.height > 0)) {
+            axleY = tBox.y + tBox.height / 2;
+        }
+    }
+
+    const sideCenterX = bbox.x + bbox.width / 2;
+    const shortWidth = bbox.width * 0.42;
+
+    // 基準となるタイヤX座標（-14.25, 13.25）
+    const defaultCxList = [-14.25, 13.25];
+    const baseTireCxList = tireCircles.map((circle, idx) => {
+        if (circle === rearTireEl) return -14.25;
+        if (circle === frontTireEl) return 13.25;
+        if (defaultCxList[idx] !== undefined) return defaultCxList[idx];
+        const attrCx = parseFloat(circle.getAttribute('cx'));
+        return !Number.isNaN(attrCx) ? attrCx : 0;
+    });
+
+    carrierBase = {
+        x: bbox.x,
+        y: bbox.y,
+        lengthWidth: bbox.width,
+        shortWidth,
+        height: bbox.height,
+        sideCenterX,
+        reversedSideCenterX: -sideCenterX,
+        frontRearCenterX: 0,
+        centerY: bbox.y + bbox.height / 2,
+        axleY,
+        tireR,
+        tireCy: axleY,
+        tireWidth: Math.max(3, tireR * 0.8),
+        tireHeight: Math.max(4, tireR * 1.6),
+        trackOffsetX: shortWidth * 0.45,
+        baseTireCxList
+    };
+}
+
+function updateCarrierTurnProjection(angleDeg) {
+    if (!carrierBase) captureCarrierBase();
+    if (!carrierBase) return;
+
+    const ptEl = document.getElementById('power-train');
+    const tireGroup = document.querySelector('.Tire');
+    if (!ptEl || !tireGroup) return;
+
+    const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
+    const rad = (normAngle * Math.PI) / 180;
+    const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
+
+    // 旋回角度 180° ± 45°（135°〜225°）のときに前後反転
+    const isReversed = normAngle >= 135 && normAngle <= 225;
+
+    // 1. パワートレインのX位置・幅の設定
+    const activeSideCenterX = isReversed
+        ? carrierBase.reversedSideCenterX
+        : carrierBase.sideCenterX;
+
+    const targetWidth = isFrontRearView ? carrierBase.shortWidth : carrierBase.lengthWidth;
+    const targetCenterX = isFrontRearView ? carrierBase.frontRearCenterX : activeSideCenterX;
+    const targetX = targetCenterX - targetWidth / 2;
+
+    ptEl.setAttribute('x', targetX);
+    ptEl.setAttribute('width', targetWidth);
+
+   // 2. タイヤ（.Tire circle）のX座標を180±45°（135°〜225°）で符号反転（-14.25 <-> 14.25, 13.25 <-> -13.25）
+    const sideCircles = Array.from(tireGroup.querySelectorAll('circle'));
+    sideCircles.forEach((circle, idx) => {
+        const origCx = carrierBase.baseTireCxList?.[idx] ?? (parseFloat(circle.getAttribute('cx')) || 0);
+        const nextCx = isReversed ? -origCx : origCx;
+        circle.setAttribute('cx', nextCx);
+    });
+
+    // 3. 前方・後方表示時の背面タイヤ描画
+    const svgNS = 'http://www.w3.org/2000/svg';
+    let backTiresGroup = document.getElementById('front-rear-back-tires');
+    if (!backTiresGroup) {
+        backTiresGroup = document.createElementNS(svgNS, 'g');
+        backTiresGroup.setAttribute('id', 'front-rear-back-tires');
+
+        ['left', 'right'].forEach(side => {
+            const rect = document.createElementNS(svgNS, 'rect');
+            rect.setAttribute('id', `back-tire-${side}`);
+            rect.setAttribute('fill', '#111');
+            backTiresGroup.appendChild(rect);
+        });
+    }
+
+    if (ptEl.parentNode && backTiresGroup.nextSibling !== ptEl) {
+        ptEl.parentNode.insertBefore(backTiresGroup, ptEl);
+    }
+
+    if (!isFrontRearView) {
+        backTiresGroup.style.display = 'none';
+        sideCircles.forEach(c => {
+            c.style.display = '';
+        });
+        return;
+    }
+
+    sideCircles.forEach(c => {
+        c.style.display = 'none';
+    });
+    backTiresGroup.style.display = '';
+
+    const w = carrierBase.tireWidth;
+    const h = carrierBase.tireHeight;
+    const y = carrierBase.axleY - h / 2;
+    const trackSign = isReversed ? -1 : 1;
+
+    const leftRect = document.getElementById('back-tire-left');
+    const rightRect = document.getElementById('back-tire-right');
+
+    if (leftRect) {
+        leftRect.setAttribute('x', targetCenterX - trackSign * carrierBase.trackOffsetX - w / 2);
+        leftRect.setAttribute('y', y);
+        leftRect.setAttribute('width', w);
+        leftRect.setAttribute('height', h);
+    }
+    if (rightRect) {
+        rightRect.setAttribute('x', targetCenterX + trackSign * carrierBase.trackOffsetX - w / 2);
+        rightRect.setAttribute('y', y);
+        rightRect.setAttribute('width', w);
+        rightRect.setAttribute('height', h);
+    }
+}
+
+
+function clearOutriggerSelection() {
+    selectedOutriggerPositions.clear();
+
+    document.querySelectorAll('.outrigger-btn').forEach(btn => {
+        btn.classList.remove('selected');
+        btn.style.outline = 'none';
+    });
+
+    if (typeof syncAllOutriggerVisuals === 'function') {
+        syncAllOutriggerVisuals();
+    }
+    if (typeof syncSliderToSelectedOutriggers === 'function') {
+        syncSliderToSelectedOutriggers();
+    }
+    if (typeof syncOutriggerPairButtonsState === 'function') {
+        syncOutriggerPairButtonsState();
+    }
+}
+
+function getCurrentCabinZone() {
+    const normAngle = (((Number(cabinAngle) || 0) % 360) + 360) % 360;
+    const fDeg = (typeof FrontAngle !== 'undefined' && FrontAngle !== null && FrontAngle !== '' && !Number.isNaN(Number(FrontAngle)))
+        ? Number(FrontAngle)
+        : 90;
+    const rDeg = (typeof RearAngle !== 'undefined' && RearAngle !== null && RearAngle !== '' && !Number.isNaN(Number(RearAngle)))
+        ? Number(RearAngle)
+        : 90;
+    return getZoneType(normAngle, fDeg, rDeg);
+}
+
+// エンジンルーム表示用のゾーン判定（0°±45°=前方, 180°±45°=後方, それ以外=非表示）
+function getEngineRoomZone(deg) {
+    const angle = (((Number(deg) || 0) % 360) + 360) % 360;
+
+    // 0° 中心 ±45°（0..45 または 315..360）
+    if (angle < 45 || angle > 315) {
+        return 'front';
+    }
+    // 180° 中心 ±45°（135..225）
+    if (angle > 135 && angle < 225) {
+        return 'rear';
+    }
+    return 'side';
+}
+
+
+
+
+// エンジンルーム描画（固定値＋前方/後方のみ表示）
+function updateEngineRoom(zone = getEngineRoomZone(cabinAngle)) {
+    const engineEl = document.getElementById('engine-room');
+    if (!engineEl) return;
+
+    const currentZone = zone || getEngineRoomZone(cabinAngle);
+
+    if (currentZone !== 'front' && currentZone !== 'rear') {
+        engineEl.style.display = 'none';
+        return;
+    }
+
+    engineEl.style.display = '';
+
+
+    const widthVal  = rawWidth/100;//描画情報　K5
+    const heightVal = rawHeight/100;//描画情報　K7
+    const frontX    = -rawFrontX/100; //製品情報　L3
+    const rearX     = rawRearX/100; //製品情報　L2
+    const posX      = currentZone === 'rear' ? -frontX-widthVal : frontX;
+    const posY      = -rawPosY/100;//描画情報　K2
+
+
+    
+
+    engineEl.setAttribute('x', String(posX));
+    engineEl.setAttribute('y', String(posY));
+    engineEl.setAttribute('width', String(widthVal));
+    engineEl.setAttribute('height', String(heightVal));
+
+    engineEl.dataset.cabinZone = currentZone;
+
+
+}
