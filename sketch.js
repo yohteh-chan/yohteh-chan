@@ -211,6 +211,7 @@ let rawFrontX;
 let rawRearX;
 let rawPosY;
 
+let jibSheetsData = {};
 
 let outriggerInnerMode = 'X'; // 製品情報 D12 ('H' または 'X')
 
@@ -265,6 +266,45 @@ function getOutriggerSliderLabelText(level) {
     return '';
 }
 
+function syncOutriggerMinLockUI() {
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+    const minAllowed = getMinAllowedOutriggerLevel();
+    const sliderEl = document.getElementById('outrigger-slider');
+    const ticksEl = document.getElementById('outrigger-slider-ticks');
+    const rowEl = sliderEl?.closest('.outrigger-slider-row');
+
+    if (rowEl) {
+        rowEl.classList.toggle('is-jib-locked', minAllowed > 1);
+    }
+
+    if (sliderEl) {
+        sliderEl.min = '1';
+        sliderEl.max = String(maxNum);
+        if (Number(sliderEl.value) < minAllowed) {
+            sliderEl.value = String(minAllowed);
+        }
+
+        const curVal = Math.max(1, Math.min(maxNum, Number(sliderEl.value) || 1));
+        const lockPercent = ((minAllowed - 1) / (maxNum - 1)) * 100;
+        const valPercent = Math.max(lockPercent, ((curVal - 1) / (maxNum - 1)) * 100);
+
+        sliderEl.style.setProperty('--outrigger-lock-pct', `${lockPercent}%`);
+        sliderEl.style.setProperty('--outrigger-val-pct', `${valPercent}%`);
+        sliderEl.classList.toggle('has-min-lock', minAllowed > 1);
+    }
+
+    if (ticksEl) {
+        ticksEl.querySelectorAll('[data-level]').forEach(span => {
+            const lvl = Number(span.dataset.level);
+            const locked = lvl < minAllowed || lvl > maxNum;
+            span.dataset.locked = locked ? '1' : '0';
+            span.style.pointerEvents = locked ? 'none' : 'auto';
+            span.style.opacity = locked ? '0.35' : '1';
+        });
+    }
+}
+
+
 function syncOutriggerSelectLockState() {
     const positions = ['fl', 'fr', 'rl', 'rr'];
     const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos));
@@ -294,6 +334,201 @@ function syncOutriggerSelectLockState() {
     outriggerLength = levels;
 }
 
+
+
+function syncJibSheetsFromModelData(modelData) {
+    if (!modelData || typeof modelData !== 'object') return;
+    const next = {};
+    ['J1', 'J2', 'J3'].forEach(key => {
+        if (Array.isArray(modelData[key])) {
+            next[key] = modelData[key];
+        }
+    });
+    jibSheetsData = next;
+}
+
+// 現在のジブ長（m換算）と SL フラグから参照シート名（'J1' / 'J2' / 'J3'）を返す
+function resolveJibSheetName() {
+    const jibLenEl = document.getElementById('jib-length-slider');
+    const rawVal = Number(jibLenEl?.value) || 0;
+    const steps = (Array.isArray(JibSteps) ? JibSteps : [])
+        .map(Number)
+        .filter(Number.isFinite);
+
+    if (steps.length === 0) return 'J1';
+
+    const maxStep = Math.max(...steps);
+    const jibLenM = (maxStep > 0 && rawVal <= maxStep * 1.05) ? rawVal : rawVal / 10;
+
+    let stageIndex = 0; // 0 -> J1, 1 -> J2, 2 -> J3
+    if (SL === 1) {
+        const hitIdx = steps.findIndex(step => jibLenM <= step + 1e-6);
+        stageIndex = hitIdx === -1 ? steps.length - 1 : hitIdx;
+    } else {
+        let bestIdx = 0;
+        let bestDiff = Math.abs(steps[0] - jibLenM);
+        for (let i = 1; i < steps.length; i++) {
+            const diff = Math.abs(steps[i] - jibLenM);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                bestIdx = i;
+            }
+        }
+        stageIndex = bestIdx;
+    }
+
+    const candidates = ['J1', 'J2', 'J3'];
+    const clampedIdx = Math.min(stageIndex, candidates.length - 1);
+
+    // 機種によって J3 が無い場合のフォールバック（J3 -> J2 -> J1）
+    for (let i = clampedIdx; i >= 0; i--) {
+        const name = candidates[i];
+        if (Array.isArray(jibSheetsData?.[name]) && jibSheetsData[name].length > 0) {
+            return name;
+        }
+    }
+    return candidates[clampedIdx];
+}
+
+// 全張り想定のアウトリガー幅（m）を取得
+function getFullOutriggerWidthMeters() {
+    const maxOutrigger = Math.max(1, Number(outriggerNumber) || 1);
+    const row = BaseData?.[11 + maxOutrigger];
+    const rawMm = row?.[3];
+    if (rawMm !== undefined && rawMm !== null && rawMm !== '' && Number.isFinite(Number(rawMm))) {
+        return Number(rawMm) / 1000;
+    }
+
+    const widths = (DAData?.[0] || [])
+        .slice(1)
+        .map(Number)
+        .filter(Number.isFinite);
+    return widths.length > 0 ? Math.max(...widths) : null;
+}
+
+// ジブ装着時の定格荷重（J1 / J2 / J3）を解決
+function resolveJibMaxWeight() {
+
+    
+    const sheetName = resolveJibSheetName();
+    const sheet = jibSheetsData?.[sheetName];
+    if (!Array.isArray(sheet) || sheet.length < 4) return '';
+
+    const boomLenRow   = sheet[0] || []; // 1行目: ブーム長
+    const widthRow     = sheet[1] || []; // 2行目: アウトリガー幅
+    const jibAngleRow  = sheet[2] || []; // 3行目: ジブ角度
+
+    // 現在のブーム長（m換算：既存コードの resolveJibDangerAngle と合わせる）
+    const boomLenEl = document.getElementById('boom-length-slider');
+    const boomLenM = (Number(boomLenEl?.value) || 0) / 10;
+
+    // 現在のジブ角度・ブーム角度
+    const jibAngleEl = document.getElementById('jib-slider');
+    const currentJibAngle = Number(jibAngleEl?.value);
+    const currentBoomAngle = Number(BoomAngle);
+
+    if (!Number.isFinite(currentJibAngle) || !Number.isFinite(currentBoomAngle)) return '';
+
+    const maxCols = Math.max(boomLenRow.length, widthRow.length, jibAngleRow.length);
+const isFrontOrRear = (WeightJadge === 1 || WeightJadge === 2);
+const targetWidth = isFrontOrRear
+    ? (getFullOutriggerWidthMeters() ?? getActiveOutriggerWidthMeters())
+    : getActiveOutriggerWidthMeters();
+
+    // 1. 全張り想定のアウトリガー幅に一致（または最も近い安全側）の列を絞る
+    const validWidths = [];
+    for (let col = 1; col < maxCols; col++) {
+        const w = Number(widthRow[col]);
+        if (Number.isFinite(w)) validWidths.push(w);
+    }
+
+    let candidateCols = [];
+    if (validWidths.length === 0 || targetWidth === null) {
+        for (let col = 1; col < maxCols; col++) candidateCols.push(col);
+    } else {
+        // まず完全一致を試す
+        for (let col = 1; col < maxCols; col++) {
+            const w = Number(widthRow[col]);
+            if (Number.isFinite(w) && Math.abs(w - targetWidth) < 1e-6) {
+                candidateCols.push(col);
+            }
+        }
+        // 一致しなければ「targetWidth 以下で最大」→ なければ「シート内の最大幅」
+        if (candidateCols.length === 0) {
+            const leWidths = validWidths.filter(w => w <= targetWidth + 1e-6);
+            const chosenWidth = leWidths.length > 0
+                ? Math.max(...leWidths)
+                : Math.max(...validWidths);
+
+            for (let col = 1; col < maxCols; col++) {
+                const w = Number(widthRow[col]);
+                if (Number.isFinite(w) && Math.abs(w - chosenWidth) < 1e-6) {
+                    candidateCols.push(col);
+                }
+            }
+        }
+    }
+
+    
+
+    // 2. ブーム長：現在値「以上」で最小の区分（なければ最大側へフォールバック）
+    const boomLengths = candidateCols
+        .map(col => Number(boomLenRow[col]))
+        .filter(Number.isFinite);
+    if (boomLengths.length > 0) {
+        const geBooms = boomLengths.filter(v => v >= boomLenM - 1e-6).sort((a, b) => a - b);
+        const targetBoomLen = geBooms.length > 0 ? geBooms[0] : Math.max(...boomLengths);
+        candidateCols = candidateCols.filter(col => Math.abs(Number(boomLenRow[col]) - targetBoomLen) < 1e-6);
+    }
+
+    // 3. ジブ角度：現在値「以上」で最小の列（例: 10° -> 25°）
+    const jibAngles = candidateCols
+        .map(col => Number(jibAngleRow[col]))
+        .filter(Number.isFinite);
+    if (jibAngles.length === 0) return '';
+
+    const geAngles = jibAngles.filter(v => v >= currentJibAngle - 1e-6).sort((a, b) => a - b);
+    if (geAngles.length === 0) return ''; // 最大ジブ角度を超えている場合は非表示
+    const targetJibAngle = geAngles[0];
+
+    const finalCols = candidateCols.filter(col => Math.abs(Number(jibAngleRow[col]) - targetJibAngle) < 1e-6);
+    if (finalCols.length === 0) return '';
+
+    // 4. ブーム角度（A列・4行目以降）：現在値「以下」で最大の行（例: 77° -> 75°）
+    let bestRowIdx = -1;
+    let bestBoomAngle = -Infinity;
+    for (let r = 3; r < sheet.length; r++) {
+        const rowAngle = Number(sheet[r]?.[0]);
+        if (!Number.isFinite(rowAngle)) continue;
+        if (rowAngle <= currentBoomAngle + 1e-6 && rowAngle > bestBoomAngle) {
+            bestBoomAngle = rowAngle;
+            bestRowIdx = r;
+        }
+    }
+
+        console.log({
+  outriggerStates,
+  minFrontNumber,
+  minRearNumber,
+  minRightNumber,
+  minLeftNumber,
+  activeWidth: typeof getActiveOutriggerWidthMeters === 'function' ? getActiveOutriggerWidthMeters() : null,
+  fullWidth: getFullOutriggerWidthMeters()
+});
+    if (bestRowIdx === -1) return '';
+
+    // 5. 該当セルの値を取得（空欄・非数値は非表示 ""）
+    for (const col of finalCols) {
+        const raw = sheet[bestRowIdx]?.[col];
+        if (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(Number(raw))) {
+            return String(raw);
+        }
+    }
+
+
+    return '';
+}
+
 function syncSliderToSelectedOutriggers() {
     const positions = ['fl', 'fr', 'rl', 'rr'];
     const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos));
@@ -302,6 +537,11 @@ function syncSliderToSelectedOutriggers() {
 
     const sliderEl = document.getElementById('outrigger-slider');
     const labelEl = document.getElementById('outrigger-slider-label');
+
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+    const curVal = Math.max(1, Math.min(maxNum, Number(sliderEl.value) || 1));
+    const valPercent = ((curVal - 1) / (maxNum - 1)) * 100;
+    sliderEl.style.setProperty('--outrigger-val-pct', `${valPercent}%`);
 
     // 内部の最小段数（旋回角度・定格荷重判定で使用）を常に最新化
     const levels = positions.map(pos => Number(outriggerStates[pos]) || 1);
@@ -516,7 +756,7 @@ jibBtn?.addEventListener('click', () => {
     jibBtn.classList.toggle('active', jibB === 1);
     const lengthSlider = document.getElementById('boom-length-slider');
     lengthSlider?.dispatchEvent(new Event('input', { bubbles: true }));
-    
+    syncOutriggerMinLockUI();
 });
 
 let timeBtn = false;
@@ -555,6 +795,7 @@ if(timeBtn==false){
 
 try {
     const data = await getCraneData(model);
+    syncJibSheetsFromModelData(data);
     if (!data) return;
 
     const $ = id => document.getElementById(id);
@@ -976,6 +1217,7 @@ if (val <= 0 || (val > 0 && val < minStep)) {
      lengthSlider?.dispatchEvent(new Event('input'));
      updateJibAngleLockState();
      syncJibHookButtonsState();
+     syncOutriggerMinLockUI();
 
 });
 
@@ -1221,6 +1463,8 @@ if(lengthSlider){
                 const yEnd = jibShift + jibLen * sinA;
                 setLine(jibHeadLine, xEnd - jibHeadLineDist * cosA, xEnd, yEnd - jibHeadLineDist * sinA, yEnd);
             }
+
+
         } else {
             const BaseBoom1 = window.Boom1th / 100;
             const jibTipX = BaseBoom1 - window.jib1th;
@@ -1299,9 +1543,10 @@ try {
     }
 }
 
-    function applyOutriggerLevelToSelected(levelNum) {
+function applyOutriggerLevelToSelected(levelNum) {
     const maxNum = Math.max(2, Number(outriggerNumber) || 3);
-    const num = Math.max(1, Math.min(maxNum, Number(levelNum)));
+    const minAllowed = getMinAllowedOutriggerLevel();
+    const num = Math.max(minAllowed, Math.min(maxNum, Number(levelNum)));
     if (selectedOutriggerPositions.size === 0 || Number.isNaN(num)) return;
 
     const sliderEl = document.getElementById('outrigger-slider');
@@ -1511,8 +1756,7 @@ function MaxWeit(judgeVal) {
             }
         }
     } else { // ジブモード（jibB == 1）
-        // ※ ジブ用荷重テーブルがある場合はここでジブ長・作業半径・角度等から算出して weight に代入
-        weight = "未設定 2";
+        weight = resolveJibMaxWeight();
     }
 
     if (MaxWeight) {
@@ -1521,29 +1765,194 @@ function MaxWeit(judgeVal) {
     reRodeMaxWeit = 0;
 }
 
+function getActiveOutriggerWidthMeters() {
+    const levelMap = {
+        front: minFrontNumber,
+        rear:  minRearNumber,
+        right: minRightNumber,
+        left:  minLeftNumber
+    };
+    const zone = typeof getCurrentCabinZone === 'function' ? getCurrentCabinZone() : 'side';
+    const level = Math.max(1, Number(levelMap[zone] ?? colVal1) || 1);
+
+    // 製品情報シートの段数行から m 単位の幅を取得（例: 3700 -> 3.7）
+    const row = BaseData?.[11 + level];
+    const rawMm = row?.[3];
+    if (rawMm !== undefined && rawMm !== null && rawMm !== '' && !Number.isNaN(Number(rawMm))) {
+        return Number(rawMm) / 1000;
+    }
+
+    // フォールバック: DAData[0] のユニーク値を降順（4.75, 4.3, 3.7, 2.7）で対応付け
+    const widths = Array.from(new Set(
+        (DAData?.[0] || []).slice(1).map(Number).filter(Number.isFinite)
+    )).sort((a, b) => b - a);
+    return widths[Math.min(widths.length - 1, Math.max(0, level - 1))] ?? null;
+}
+
+function getJibRowIndexForDA() {
+    const jibLenEl = document.getElementById('jib-length-slider');
+    const rawVal = Number(jibLenEl?.value) || 0;
+    const maxStep = Math.max(...(JibSteps || []).map(Number).filter(Number.isFinite), 0);
+    // スライダー値が m 単位（例: 5.6）か dm/cm系（例: 56）かを判定
+    const jibLenM = (maxStep > 0 && rawVal <= maxStep * 1.05) ? rawVal : rawVal / 10;
+
+    if (jibB !== 1 && jibLenM <= 0) return 4;
+
+    if (SL === 1) {
+        let stage = 1;
+        for (let i = 0; i < JibSteps.length; i++) {
+            if (jibLenM <= Number(JibSteps[i]) + 1e-6) {
+                stage = i + 1;
+                break;
+            }
+            stage = i + 2;
+        }
+        return Math.min(6, 4 + stage);
+    }
+
+    const minStep = Number(JibSteps?.[0]) || 0;
+    if (jibLenM < minStep - 1e-6) return 5;
+
+    let bestIdx = 0;
+    let bestDiff = Math.abs(Number(JibSteps[0]) - jibLenM);
+    for (let i = 1; i < JibSteps.length; i++) {
+        const diff = Math.abs(Number(JibSteps[i]) - jibLenM);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = i;
+        }
+    }
+    return bestIdx === 0 ? 5 : 6;
+}
+
+function resolveJibDangerAngle() {
+    const widthRow = DAData?.[0] || [];
+    const jibBoomRow = DAData?.[2] || [];
+    const jibAngleRow = DAData?.[3] || [];
+    const daRow = DAData?.[getJibRowIndexForDA()] || [];
+
+    const isFrontOrRear = (WeightJadge === 1 || WeightJadge === 2);
+const targetWidth = isFrontOrRear
+    ? (getFullOutriggerWidthMeters() ?? getActiveOutriggerWidthMeters())
+    : getActiveOutriggerWidthMeters();
+    const boomLenEl = document.getElementById('boom-length-slider');
+    const boomLenM = (Number(boomLenEl?.value) || 0) / 10;
+    const jibAngleEl = document.getElementById('jib-slider');
+    const currentJibAngle = Number(jibAngleEl?.value) || 0;
+
+    if (targetWidth === null || !Array.isArray(daRow)) return null;
+
+    // 1. アウトリガー幅が一致する列を抽出
+    const widthCols = [];
+    for (let col = 1; col < widthRow.length; col++) {
+        const w = Number(widthRow[col]);
+        if (Number.isFinite(w) && Math.abs(w - targetWidth) < 1e-6) {
+            widthCols.push(col);
+        }
+    }
+    if (widthCols.length === 0) return null;
+
+    // 2. 現在のブーム長以下となる最小のジブブーム長区分を選ぶ
+    const candidateJibBooms = widthCols
+        .map(col => Number(jibBoomRow[col]))
+        .filter(Number.isFinite);
+    const matchedBoomLen = candidateJibBooms
+        .filter(v => boomLenM <= v + 1e-6)
+        .sort((a, b) => a - b)[0]
+        ?? candidateJibBooms.sort((a, b) => b - a)[0];
+
+    const boomCols = widthCols.filter(col => Math.abs(Number(jibBoomRow[col]) - matchedBoomLen) < 1e-6);
+    if (boomCols.length === 0) return null;
+
+    // 3. 現ジブ角度以下のうち、最大のジブ角度列を選ぶ
+    let bestCol = -1;
+    let bestAngle = -Infinity;
+    for (const col of boomCols) {
+        const ang = Number(jibAngleRow[col]);
+        if (Number.isFinite(ang) && ang <= currentJibAngle + 1e-6 && ang >= bestAngle) {
+            bestAngle = ang;
+            bestCol = col;
+        }
+    }
+    if (bestCol === -1) return null;
+
+    const rawDA = daRow[bestCol];
+    const parsedDA = Number(rawDA);
+    return (rawDA !== '' && rawDA !== null && rawDA !== undefined && Number.isFinite(parsedDA))
+        ? parsedDA
+        : null;
+}
+
 
 let DA;
 
+function enforceHModeMinSecondStage() {
+    const minAllowed = getMinAllowedOutriggerLevel();
+    if (minAllowed <= 1) return false;
+
+    const keys = ['fl', 'fr', 'rl', 'rr'];
+    const hasBelowMin = keys.some(k => (Number(outriggerStates?.[k]) || 1) < minAllowed);
+    if (!hasBelowMin) return false;
+
+    keys.forEach(k => {
+        const cur = Number(outriggerStates[k]) || 1;
+        if (cur < minAllowed) outriggerStates[k] = minAllowed;
+    });
+    return true;
+}
+
+function getMinAllowedOutriggerLevel() {
+    // ジブ装着時（Hモード）は最小(1)不可・2段目以上。ジブ全般で禁止したい場合は outriggerInnerMode 条件を外す
+    if (jibB === 1 && outriggerInnerMode === 'H') {
+        return 2;
+    }
+    return 1;
+}
+
+function getBoomDangerAngleFromTable() {
+    const maxOutrigger = Number(outriggerNumber) || 1;
+    const effectiveOutrigger = (WeightJadge == 1 || WeightJadge == 2) ? maxOutrigger : colVal1;
+    const safeBoomCol = Math.max(0, Number(colVal2) || 0);
+    const colIndex = (maxOutrigger - effectiveOutrigger) * BN + safeBoomCol + 1;
+
+    const rawDA = DAData?.[4]?.[colIndex];
+    const parsedDA = Number(rawDA);
+    return (rawDA !== '' && rawDA !== null && rawDA !== undefined && !Number.isNaN(parsedDA))
+        ? parsedDA
+        : (Number(minAngle) || 0);
+}
+
 // 危険角度
 function dengerAngle() {
-    if (isInitializing) {
+    if (isInitializing) return;
+
+    if (jibB == 0) {
+        DA = getBoomDangerAngleFromTable();
         return;
     }
 
-    if (jibB == 0) {
-        const maxOutrigger = Number(outriggerNumber) || 1;
-        const effectiveOutrigger = (WeightJadge == 1 || WeightJadge == 2) ? maxOutrigger : colVal1;
-        const safeBoomCol = Math.max(0, Number(colVal2) || 0);
-        const colIndex = (maxOutrigger - effectiveOutrigger) * BN + safeBoomCol + 1;
-
-        const rawDA = DAData?.[4]?.[colIndex];
-        const parsedDA = Number(rawDA);
-        DA = (rawDA !== '' && rawDA !== null && rawDA !== undefined && !Number.isNaN(parsedDA))
-            ? parsedDA
-            : (Number(minAngle) || 0);
-    } else {
-
+    const changedByH = enforceHModeMinSecondStage();
+    if (changedByH) {
+        updateOutriggerBtnLabels();
+        syncAllOutriggerVisuals();
     }
+
+    const jibDA = resolveJibDangerAngle();
+    // console.log('[JIB DA]', {
+    //     width: getActiveOutriggerWidthMeters(),
+    //     rowIdx: getJibRowIndexForDA(),
+    //     boomLenM: (Number(document.getElementById('boom-length-slider')?.value) || 0) / 10,
+    //     jibAngle: Number(document.getElementById('jib-slider')?.value) || 0,
+    //     jibDA,
+    //     DA,
+    //     dad0: DAData?.[0],
+    //     dad2: DAData?.[2],
+    //     dad3: DAData?.[3],
+    //     dad5: DAData?.[5],
+    //     dad6: DAData?.[6]
+    // });
+
+    DA = (jibDA !== null) ? jibDA : (Number(minAngle) || 0);
 }
 
 // 製品情報 B31（0-indexed: 30行目, 1列目）が 0 かどうか
@@ -1783,6 +2192,8 @@ const zone = getZoneType(normAngle, FrontAngle, RearAngle);
     syncCabinRotationUI();
     updateCarrierTurnProjection(normAngle);
     updateEngineRoom(getEngineRoomZone(normAngle));
+
+    console.log({ normAngle, FrontAngle, RearAngle, zone, WeightJadge, jibB, colVal1, colVal2 });
 }
 
 function resetAllBoomLength() {
@@ -2690,6 +3101,7 @@ function refreshAfterOutriggerChange() {
     syncCabinRotationUI();
     updateOutriggerBtnLabels();
     syncSliderToSelectedOutriggers();
+    syncOutriggerMinLockUI();
 
     if (!isInitializing) {
         if (typeof CabinAngle === 'function') {
@@ -2714,7 +3126,14 @@ if (outriggerSlider && !outriggerSlider.dataset.boundSync) {
     outriggerSlider.addEventListener('input', () => {
         if (selectedOutriggerPositions.size === 0) return;
 
-        const selectedNum = Number(outriggerSlider.value);
+        const minAllowed = getMinAllowedOutriggerLevel();
+let selectedNum = Number(outriggerSlider.value);
+if (selectedNum < minAllowed) {
+    selectedNum = minAllowed;
+    outriggerSlider.value = String(minAllowed);
+}
+
+
         const maxNum = Math.max(2, Number(outriggerNumber) || 3);
         if (Number.isNaN(selectedNum) || selectedNum < 1 || selectedNum > maxNum) return;
 

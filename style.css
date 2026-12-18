@@ -409,7 +409,7 @@ font-size: 20px;
 }
 
 .arc-active {
-  stroke: #444; /* 現在値の色（青） */
+  stroke: #000; /* 現在値の色（青） */
 }
 
 .arc-active-edge {
@@ -1632,16 +1632,73 @@ body.sidebar-open #toggle-sidebar-btn {
 }
 
 #outrigger-slider {
+    -webkit-appearance: none;
+    appearance: none;
     width: 100%;
+    height: 6px;
+    margin: 6px 0;
+    border-radius: 999px;
     cursor: pointer;
+    outline: none;
     accent-color: #f39c12;
-    margin: 0;
+    --outrigger-lock-pct: 0%;
+    --outrigger-val-pct: 0%;
+    background: linear-gradient(
+        90deg,
+        #6c757d 0%,
+        #6c757d var(--outrigger-lock-pct),
+        #f39c12 var(--outrigger-lock-pct),
+        #f39c12 var(--outrigger-val-pct),
+        #32373e var(--outrigger-val-pct),
+        #32373e 100%
+    );
+}
+
+#outrigger-slider.has-min-lock {
+    opacity: 0.92;
 }
 
 #outrigger-slider:disabled {
     cursor: not-allowed;
     opacity: 0.45;
 }
+
+/* ジブ装着時：選択可能〜現在値も灰色寄りにしたい場合はこちら */
+.outrigger-slider-row.is-jib-locked #outrigger-slider {
+    accent-color: #f39c12;
+    filter: none;
+    background: linear-gradient(
+        90deg,
+        #6c757d 0%,
+        #6c757d var(--outrigger-lock-pct),
+        #f39c12 var(--outrigger-lock-pct),
+        #f39c12 var(--outrigger-val-pct),
+        #32373e var(--outrigger-val-pct),
+        #32373e 100%
+    );
+}
+
+#outrigger-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #f39c12;
+    border: none;
+    cursor: grab;
+}
+
+#outrigger-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #f39c12;
+    border: none;
+    cursor: grab;
+}
+
+
 
 .outrigger-slider-ticks {
     display: flex;
