@@ -686,18 +686,14 @@ font-size: 20px;
 }
 
 /* SVG内の power-train をホバーした時のカーソル指定 */
-#power-train {
+#power-train-rear {
     cursor: pointer;
     transition: fill 0.2s ease;
 }
 
-#power-train:hover {
+#power-train-rear:hover {
     fill: #777; /* ホバー時に少し明るくして反応を示す */
 }
-
-
-
-
 
 
 
@@ -1776,4 +1772,28 @@ body.sidebar-open #toggle-sidebar-btn {
 #engine-room:hover {
     fill: #4d5763;
     stroke: #f39c12;
+}
+
+#outriggers-rear-right .outrigger-beam,
+#outriggers-front-right .outrigger-beam {
+    stroke-linecap: round;
+    transition: stroke-opacity 0.15s ease;
+}
+
+#outriggers-rear-right .outrigger-pad,
+#outriggers-front-right .outrigger-pad {
+    stroke: #111;
+    stroke-width: 0.35;
+}
+
+#outriggers-rear-left .outrigger-beam,
+#outriggers-front-left .outrigger-beam {
+    stroke-linecap: round;
+    transition: stroke-opacity 0.15s ease;
+}
+
+#outriggers-rear-left .outrigger-pad,
+#outriggers-front-left .outrigger-pad {
+    stroke: #111;
+    stroke-width: 0.35;
 }

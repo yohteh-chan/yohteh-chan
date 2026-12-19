@@ -332,6 +332,8 @@ function syncOutriggerSelectLockState() {
     minRightNumber = Math.min(levels[1], levels[3]);
     minLeftNumber  = Math.min(levels[0], levels[2]);
     outriggerLength = levels;
+
+    
 }
 
 
@@ -506,15 +508,6 @@ const targetWidth = isFrontOrRear
         }
     }
 
-        console.log({
-  outriggerStates,
-  minFrontNumber,
-  minRearNumber,
-  minRightNumber,
-  minLeftNumber,
-  activeWidth: typeof getActiveOutriggerWidthMeters === 'function' ? getActiveOutriggerWidthMeters() : null,
-  fullWidth: getFullOutriggerWidthMeters()
-});
     if (bestRowIdx === -1) return '';
 
     // 5. 該当セルの値を取得（空欄・非数値は非表示 ""）
@@ -737,6 +730,7 @@ function syncRotationOutriggerOverlay() {
             pad.setAttribute('y', y2 - 5);
         }
     });
+    
 }
 
 // ボタンイベント設定
@@ -781,6 +775,7 @@ function swapProductInfoF3toF6(sheetData) {
         sheetData[r1][colF] = v2;
         sheetData[r2][colF] = v1;
     });
+    
 }
 
 
@@ -809,7 +804,12 @@ try {
    BaseData = data["製品情報"];
    swapProductInfoF3toF6(BaseData);
    DDData = data["描画情報"];
+   
    outriggerInnerMode = resolveOutriggerInnerMode(BaseData);
+
+   if (typeof drawFixedOutrigger === "function") {
+  drawFixedOutrigger({ sheetData: DDData, scaleDivisor: 100 });
+}
    updateEngineRoom(BaseData, DDData);
  
     
@@ -1898,6 +1898,7 @@ function enforceHModeMinSecondStage() {
         const cur = Number(outriggerStates[k]) || 1;
         if (cur < minAllowed) outriggerStates[k] = minAllowed;
     });
+    
     return true;
 }
 
@@ -2191,9 +2192,27 @@ const zone = getZoneType(normAngle, FrontAngle, RearAngle);
     }
     syncCabinRotationUI();
     updateCarrierTurnProjection(normAngle);
+    syncRightSideOrderByTurn(normAngle);
     updateEngineRoom(getEngineRoomZone(normAngle));
 
-    console.log({ normAngle, FrontAngle, RearAngle, zone, WeightJadge, jibB, colVal1, colVal2 });
+if (typeof drawFixedOutrigger === 'function') {
+    drawFixedOutrigger({
+        sheetData: DDData,
+        scaleDivisor: 100,
+        frontKey: 'fr',
+        rearKey:  'rr'
+    });
+}
+
+if (typeof drawLeftOutrigger === 'function') {
+    drawLeftOutrigger({
+        sheetData: DDData,
+        scaleDivisor: 100,
+        frontKey: 'fl',
+        rearKey:  'rl'
+    });
+}
+
 }
 
 function resetAllBoomLength() {
@@ -2731,7 +2750,7 @@ function makeElementDraggable(dialogEl, headerEl) {
 
             // クリックされた要素がダイアログ内部、または開くきっかけ（#power-train等）なら閉じない
             const isClickInside = dialogEl.contains(e.target);
-            const isPowerTrainClick = e.target.closest('#power-train');
+            const isPowerTrainClick = e.target.closest('#power-train-rear');
 
             if (!isClickInside && !isPowerTrainClick) {
                 if (dialogEl.id === 'outrigger-dialog') {
@@ -2745,7 +2764,7 @@ function makeElementDraggable(dialogEl, headerEl) {
     // ----------------------------------------------------
     // アウトリガーダイアログの初期化とイベント設定
     // ----------------------------------------------------
-    const powerTrainEl = document.getElementById('power-train');
+    const powerTrainEl = document.getElementById('power-train-rear');
     const outriggerDialog = document.getElementById('outrigger-dialog');
     const outriggerCloseBtn = document.getElementById('outrigger-close-btn');
 
@@ -3115,6 +3134,8 @@ function refreshAfterOutriggerChange() {
             initArcSlider();
         }
     }
+
+
 
     
 }
@@ -3815,6 +3836,7 @@ function syncCabinRotationUI() {
             const y1 = cy + c.dy * baseY;
             const x2 = x1 + c.dx * spanX * ratio;
             const y2 = y1 + c.dy * spanY * ratio;
+            
 
             const beam = rotSvg.querySelector(`[data-cabin-outrigger="${c.key}"]`);
             const foot = rotSvg.querySelector(`[data-cabin-foot="${c.key}"]`);
@@ -4135,7 +4157,7 @@ document.addEventListener('DOMContentLoaded', () => {
 let carrierBase = null;
 
 function captureCarrierBase() {
-    const ptEl = document.getElementById('power-train');
+    const ptEl = document.getElementById('power-train-rear');
     const tireGroup = document.querySelector('.Tire');
     const tireCircles = Array.from(document.querySelectorAll('.Tire circle'));
     const rearTireEl = document.getElementById('rear-tire');
@@ -4192,16 +4214,18 @@ function updateCarrierTurnProjection(angleDeg) {
     if (!carrierBase) captureCarrierBase();
     if (!carrierBase) return;
 
-    const ptEl = document.getElementById('power-train');
+    const ptEl = document.getElementById('power-train-rear');
     const tireGroup = document.querySelector('.Tire');
     if (!ptEl || !tireGroup) return;
 
-    const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
-    const rad = (normAngle * Math.PI) / 180;
-    const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
+const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
+const rad = (normAngle * Math.PI) / 180;
+const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
 
     // 旋回角度 180° ± 45°（135°〜225°）のときに前後反転
     const isReversed = normAngle >= 135 && normAngle <= 225;
+
+    
 
     // 1. パワートレインのX位置・幅の設定
     const activeSideCenterX = isReversed
@@ -4277,6 +4301,53 @@ function updateCarrierTurnProjection(angleDeg) {
     }
 }
 
+function syncRightSideOrderByTurn(angleDeg) {
+    const body = document.getElementById('body');
+    const rearRight = document.getElementById('outriggers-rear-right');
+    const frontRight = document.getElementById('outriggers-front-right');
+    const rearLeft = document.getElementById('outriggers-rear-left');
+    const frontLeft = document.getElementById('outriggers-front-left');
+    const tireGroup = document.querySelector('.Tire');
+    const backTiresGroup = document.getElementById('front-rear-back-tires');
+    const powerTrain = document.getElementById('power-train-rear');
+    if (!body || !rearRight || !frontRight || !tireGroup || !powerTrain) return;
+
+    const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
+    const isSide90Band  = normAngle >= 45  && normAngle <= 135;
+    const isSide270Band = normAngle >= 225 && normAngle <= 315;
+
+    const useLeft = isSide270Band && rearLeft && frontLeft;
+    const rearEl  = useLeft ? rearLeft  : rearRight;
+    const frontEl = useLeft ? frontLeft : frontRight;
+
+    const backOutrigger  = isSide270Band ? rearEl  : (isSide90Band ? frontEl : rearEl);
+    const frontOutrigger = isSide270Band ? frontEl : (isSide90Band ? rearEl  : frontEl);
+
+    const moveBeforePowerTrain = (el) => {
+        if (!el || el === powerTrain) return;
+        const targetParent = powerTrain.parentNode;
+        if (!targetParent) return;
+        if (el.parentNode !== targetParent) {
+            targetParent.appendChild(el);
+        }
+        targetParent.insertBefore(el, powerTrain);
+    };
+
+    if (isSide270Band) {
+        // ここだけ変更：右前（frontRight）をタイヤとパワートレインの間に移動
+        moveBeforePowerTrain(frontRight);
+    } else if (isSide90Band) {
+        // 90°帯：左前（frontLeft）をタイヤとパワートレインの間に移動
+        moveBeforePowerTrain(frontLeft);
+    } else {
+        body.insertBefore(backOutrigger, powerTrain);
+        body.insertBefore(tireGroup, powerTrain);
+        if (backTiresGroup && backTiresGroup.parentNode === body) {
+            body.insertBefore(backTiresGroup, powerTrain);
+        }
+        body.insertBefore(frontOutrigger, powerTrain);
+    }
+}
 
 function clearOutriggerSelection() {
     selectedOutriggerPositions.clear();
@@ -4359,4 +4430,412 @@ function updateEngineRoom(zone = getEngineRoomZone(cabinAngle)) {
     engineEl.dataset.cabinZone = currentZone;
 
 
+}
+
+
+function debugFixedOutrigger() {
+  const svg = document.getElementById("crane-chart");
+  const container = document.getElementById("outriggers");
+  const item = document.getElementById("fixed-outrigger-item");
+  const wrapper = document.querySelector(".canvas-wrapper");
+
+  const svgRect = svg ? svg.getBoundingClientRect() : null;
+  const wrapperRect = wrapper ? wrapper.getBoundingClientRect() : null;
+  const itemRect = item ? item.getBoundingClientRect() : null;
+  const itemBBox = item && typeof item.getBBox === "function" ? item.getBBox() : null;
+
+  const isInsideViewport = Boolean(
+    itemRect &&
+      itemRect.width > 0 &&
+      itemRect.height > 0 &&
+      itemRect.right > 0 &&
+      itemRect.bottom > 0 &&
+      itemRect.left < window.innerWidth &&
+      itemRect.top < window.innerHeight
+  );
+
+  const isInsideSvgBox = Boolean(
+    svgRect &&
+      itemRect &&
+      itemRect.right > svgRect.left &&
+      itemRect.left < svgRect.right &&
+      itemRect.bottom > svgRect.top &&
+      itemRect.top < svgRect.bottom
+  );
+
+
+  const r = document.getElementById('fixed-outrigger-item').getBoundingClientRect();
+const topEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+console.log('topEl:', topEl, 'isInsideItem:', document.getElementById('fixed-outrigger-item').contains(topEl));
+
+const g = document.getElementById('fixed-outrigger-item');
+const rects = g ? Array.from(g.querySelectorAll('rect')) : [];
+const firstRect = rects[0] ?? null;
+const lastRect = rects[rects.length - 1] ?? null;
+
+console.log({
+  hasGroup: Boolean(g),
+  rectCount: rects.length,
+  gStyle: g
+    ? `${getComputedStyle(g).display} / ${getComputedStyle(g).visibility} / ${getComputedStyle(g).opacity}`
+    : 'missing',
+  firstRectFill: firstRect ? firstRect.getAttribute('fill') : null,
+  lastRectFill: lastRect ? lastRect.getAttribute('fill') : null,
+  lastRectOpacity: lastRect ? getComputedStyle(lastRect).opacity : null
+});
+
+setTimeout(() => {
+  const g = document.getElementById('fixed-outrigger-item');
+  console.log('after 2s:', { exists: !!g, parentId: g?.parentElement?.id, viewBox: document.getElementById('crane-chart')?.getAttribute('viewBox') });
+}, 2000);
+}
+
+function getOutriggerRatioBySide(side, options = {}) {
+  if (side === 'front' && Number.isFinite(options.frontRatio)) {
+    return Math.max(0, Math.min(1, options.frontRatio));
+  }
+  if (side === 'rear' && Number.isFinite(options.rearRatio)) {
+    return Math.max(0, Math.min(1, options.rearRatio));
+  }
+
+  const states = typeof outriggerStates === 'object' && outriggerStates
+    ? outriggerStates
+    : { fl: 1, fr: 1, rl: 1, rr: 1 };
+
+  // 右側描画時は fr / rr を個別に優先参照
+  const preferredKey = options.sideKey;
+  if (preferredKey && Object.prototype.hasOwnProperty.call(states, preferredKey)) {
+    const level = Number(states[preferredKey]) || 1;
+    return typeof getOutriggerRatio === 'function' ? getOutriggerRatio(level) : 0;
+  }
+
+  const pairKeys = side === 'front' ? ['fl', 'fr'] : ['rl', 'rr'];
+  const level = Math.min(...pairKeys.map(k => Number(states[k]) || 1));
+
+  
+  return typeof getOutriggerRatio === 'function' ? getOutriggerRatio(level) : 0;
+}
+
+function getMinOutriggerBaseCx(options = {}) {
+  if (Number.isFinite(options.centerX)) {
+    return options.centerX;
+  }
+
+  const div = options.scaleDivisor ?? 100;
+  const sheet = options.baseData ?? BaseData;
+
+  // 製品情報シートの最小段数（1段目 = 11 + 1 = 12行目, D列[3]）を mm -> 描画スケールへ変換
+  const rawMm = sheet?.[11 + 1]?.[3];
+  const mm = Number(rawMm);
+  if (rawMm !== '' && rawMm !== null && rawMm !== undefined && Number.isFinite(mm)) {
+    // 描画座標系が m 基準（1000で割る）か、描画情報と同じ scaleDivisor 基準かに合わせて調整
+    return options.unit === 'mmToM' ? mm / 1000 : mm / (div * 10);
+  }
+
+
+  return 15; // データ未取得時のフォールバック
+}
+
+function getOutriggerCenterXBySide(side, options = {}) {
+  const rawAngle = options.angleDeg ?? options.degree ?? cabinAngle;
+  const normDeg = (((Number(rawAngle) || 0) % 360) + 360) % 360;
+
+  const isSide90Band  = normDeg >= 45  && normDeg <= 135;
+  const isSide270Band = normDeg >= 225 && normDeg <= 315;
+  if (!isSide90Band && !isSide270Band) {
+    return null;
+  }
+
+  const sheetBase = BaseData?.[12]?.[3];
+  const fallbackCx = Number.isFinite(Number(sheetBase)) ? Number(sheetBase) / 200 : 15;
+  const rawBaseCx = Number.isFinite(options.centerX) ? options.centerX : fallbackCx;
+  const spanX = Number.isFinite(options.spanX) ? options.spanX : 12;
+
+  const ratio = getOutriggerRatioBySide(side, options);
+  const dirSign = isSide90Band ? 1 : -1;
+  const baseCx = dirSign === -1 ? -Math.abs(rawBaseCx) : Math.abs(rawBaseCx);
+
+  return baseCx + dirSign * spanX * ratio;
+}
+
+
+function getTurnBand(angleDeg) {
+    const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
+    const isSide90Band  = normAngle >= 45  && normAngle <= 135;
+    const isSide270Band = normAngle >= 225 && normAngle <= 315;
+    const isReversed    = normAngle >= 135 && normAngle <= 225;
+    return { normAngle, isSide90Band, isSide270Band, isReversed };
+}
+
+function drawFixedOutrigger(options = {}) {
+    const svg = document.getElementById('crane-chart');
+    const angleDeg = options.angleDeg ?? options.degree ?? cabinAngle;
+    const { isSide90Band, isSide270Band, isReversed } = getTurnBand(angleDeg);
+
+    const backContainer  = document.getElementById('outriggers-rear-right');
+    const frontContainer = document.getElementById('outriggers-front-right');
+    const otherBack      = document.getElementById('outriggers-rear-left');
+    const otherFront     = document.getElementById('outriggers-front-left');
+    if (!svg || !backContainer || !frontContainer) return null;
+
+    backContainer.innerHTML = '';
+    frontContainer.innerHTML = '';
+
+
+    if (!isSide90Band && !isSide270Band) {
+        return { backContainer, frontContainer };
+    }
+
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const sheet = options.sheetData ?? DDData;
+    const colS = 18; // S列
+    const div = options.scaleDivisor ?? 100;
+
+    const val = (row1Based, fallback) => {
+        const raw = sheet?.[row1Based - 1]?.[colS];
+        const n = Number(raw);
+        return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
+    };
+
+    const lengths = [val(17, 6.1), val(20, 1.8), val(4, 6.5), val(34, 0.1)];
+    const widths  = [val(16, 1.12), val(21, 2.01), val(3, 0.8), val(11, 3.5)];
+    const startY  = options.startY ?? -14.5;
+
+    const drawOrder = isSide90Band
+        ? ['rear', 'front']
+        : (isReversed ? ['front', 'rear'] : ['rear', 'front']);
+
+    const sideKeyMap = {
+        front: options.frontKey ?? 'fr',
+        rear:  options.rearKey  ?? 'rr'
+    };
+
+    const dirSign = isSide90Band ? 1 : -1;
+
+    // 車体側の根元X（power-train-rear の幅から算出、取れなければ 0）
+    const ptEl = document.getElementById('power-train-rear');
+    const ptBox = ptEl && typeof ptEl.getBBox === 'function' ? ptEl.getBBox() : null;
+    const bodyHalfW = ptBox ? ptBox.width / 2 : 0;
+
+    drawOrder.forEach((side, index) => {
+        const isBack = index === 0;
+        const targetContainer = isBack ? backContainer : frontContainer;
+        const sideKey = sideKeyMap[side];
+        const sideOptions = {
+            ...options,
+            angleDeg,
+            sideKey,
+            dirSign
+        };
+        const cx = getOutriggerCenterXBySide(side, sideOptions);
+        if (cx === null) return;
+
+        const group = document.createElementNS(svgNs, 'g');
+        group.setAttribute('id', `fixed-outrigger-item-${side}`);
+        group.setAttribute('data-outrigger-side', side);
+        if (!isBack) {
+            group.setAttribute('opacity', '0.72');
+        }
+
+        // ★ 1. 車体側面〜アウトリガー中心を結ぶビーム（張り出し梁）
+
+      
+        const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
+        const beamX = Math.min(rootX, cx);
+        const beamW = Math.max(0.2, Math.abs(cx - rootX));
+        const beamH = Math.max(1.2, (lengths[1] || 0.8));
+        const beamY = startY + lengths[2] - beamH / 2;
+
+        const beamEl = document.createElementNS(svgNs, 'rect');
+        beamEl.setAttribute('class', 'outrigger-beam');
+        beamEl.setAttribute('x', String(beamX));
+        beamEl.setAttribute('y', String(beamY));
+        beamEl.setAttribute('width', String(beamW));
+        beamEl.setAttribute('height', String(beamH));
+        beamEl.setAttribute('rx', '0.3');
+        beamEl.setAttribute('fill', '#f39c12');
+        beamEl.setAttribute('stroke-width', '0');
+        group.appendChild(beamEl);
+
+        // 2. 既存のアウトリガー本体矩形群
+        let y = startY;
+        lengths.forEach((h, i) => {
+            const w = widths[i];
+            const el = document.createElementNS(svgNs, 'rect');
+            el.setAttribute('x', String(cx - w / 2));
+            el.setAttribute('y', String(y));
+            el.setAttribute('width', String(w));
+            el.setAttribute('height', String(h));
+            el.setAttribute('fill', i === 2 ? '#94a3b8' : '#f39c12');
+            group.appendChild(el);
+            y += h;
+        });
+
+        // 3. 上部バンド
+        const topWidth = widths[0];
+        const bandOffsetY = options.bandOffsetY ?? (lengths[0] * 0.14);
+        const bandHeight = options.bandHeight ?? Math.max(0.4, lengths[0] * 0.2);
+        const bandY = startY + bandOffsetY;
+
+        const greenBand = document.createElementNS(svgNs, 'rect');
+        greenBand.setAttribute('class', 'outrigger-top-band');
+        greenBand.setAttribute('x', String(cx - topWidth / 2));
+        greenBand.setAttribute('y', String(bandY));
+        greenBand.setAttribute('width', String(topWidth));
+        greenBand.setAttribute('height', String(bandHeight));
+        greenBand.setAttribute('fill', '#16a34a');
+        group.appendChild(greenBand);
+
+        targetContainer.appendChild(group);
+    });
+
+    return { backContainer, frontContainer };
+}
+
+
+function drawLeftOutrigger(options = {}) {
+    const svg = document.getElementById('crane-chart');
+    const angleDeg = options.angleDeg ?? options.degree ?? cabinAngle;
+    const { isSide90Band, isSide270Band, isReversed } = getTurnBand(angleDeg);
+
+    const backContainer  = document.getElementById('outriggers-rear-left');
+    const frontContainer = document.getElementById('outriggers-front-left');
+    if (!svg || !backContainer || !frontContainer) return null;
+
+    backContainer.innerHTML = '';
+    frontContainer.innerHTML = '';
+
+    // 緑（右）と反対：270°帯で正面側、90°帯で背面側（必要なら条件を反転）
+    if (!isSide90Band && !isSide270Band) {
+        return { backContainer, frontContainer };
+    }
+
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const sheet = options.sheetData ?? DDData;
+    const colS = 18;
+    const div = options.scaleDivisor ?? 100;
+
+    const val = (row1Based, fallback) => {
+        const raw = sheet?.[row1Based - 1]?.[colS];
+        const n = Number(raw);
+        return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
+    };
+
+    const lengths = [val(17, 6.1), val(20, 1.8), val(4, 6.5), val(34, 0.1)];
+    const widths  = [val(16, 1.12), val(21, 2.01), val(3, 0.8), val(11, 3.5)];
+    const startY  = options.startY ?? -14.5;
+
+    // 緑（右）と反対の前後描画順
+    const drawOrder = isSide270Band
+        ? ['rear', 'front']
+        : (isReversed ? ['rear', 'front'] : ['front', 'rear']);
+
+    const sideKeyMap = {
+        front: options.frontKey ?? 'fl',
+        rear:  options.rearKey  ?? 'rl'
+    };
+
+    // 緑（右）と反対の張り出し方向（90°帯で-X、270°帯で+X）
+    const dirSign = isSide90Band ? -1 : 1;
+
+    const ptEl = document.getElementById('power-train-rear');
+    const ptBox = ptEl && typeof ptEl.getBBox === 'function' ? ptEl.getBBox() : null;
+    const bodyHalfW = ptBox ? ptBox.width / 2 : 0;
+
+    drawOrder.forEach((side, index) => {
+        const isBack = index === 0;
+        const targetContainer = isBack ? backContainer : frontContainer;
+        const sideKey = sideKeyMap[side];
+
+        // getOutriggerCenterXBySide は 90°=+ / 270°=- 前提なので、反対符号で算出
+        const baseCx = getOutriggerCenterXBySide(side, {
+            ...options,
+            angleDeg: isSide90Band ? 270 : 90,
+            sideKey
+        });
+        if (baseCx === null) return;
+        const cx = dirSign * Math.abs(baseCx);
+
+        const group = document.createElementNS(svgNs, 'g');
+        group.setAttribute('id', `fixed-outrigger-left-${side}`);
+        group.setAttribute('data-outrigger-side', side);
+        if (!isBack) {
+            group.setAttribute('opacity', '0.72');
+        }
+
+        const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
+        const beamX = Math.min(rootX, cx);
+        const beamW = Math.max(0.2, Math.abs(cx - rootX));
+        const beamH = Math.max(1.2, (lengths[1] || 0.8));
+        const beamY = startY + lengths[2] - beamH / 2;
+
+        const beamEl = document.createElementNS(svgNs, 'rect');
+        beamEl.setAttribute('class', 'outrigger-beam');
+        beamEl.setAttribute('x', String(beamX));
+        beamEl.setAttribute('y', String(beamY));
+        beamEl.setAttribute('width', String(beamW));
+        beamEl.setAttribute('height', String(beamH));
+        beamEl.setAttribute('rx', '0.3');
+        beamEl.setAttribute('fill', '#f39c12');
+        beamEl.setAttribute('stroke-width', '0');
+        group.appendChild(beamEl);
+
+        let y = startY;
+        lengths.forEach((h, i) => {
+            const w = widths[i];
+            const el = document.createElementNS(svgNs, 'rect');
+            el.setAttribute('x', String(cx - w / 2));
+            el.setAttribute('y', String(y));
+            el.setAttribute('width', String(w));
+            el.setAttribute('height', String(h));
+            el.setAttribute('fill', i === 2 ? '#94a3b8' : '#f39c12');
+            group.appendChild(el);
+            y += h;
+        });
+
+        const topWidth = widths[0];
+        const bandOffsetY = options.bandOffsetY ?? (lengths[0] * 0.14);
+        const bandHeight = options.bandHeight ?? Math.max(0.4, lengths[0] * 0.2);
+        const bandY = startY + bandOffsetY;
+
+        const orangeBand = document.createElementNS(svgNs, 'rect');
+        orangeBand.setAttribute('class', 'outrigger-top-band');
+        orangeBand.setAttribute('x', String(cx - topWidth / 2));
+        orangeBand.setAttribute('y', String(bandY));
+        orangeBand.setAttribute('width', String(topWidth));
+        orangeBand.setAttribute('height', String(bandHeight));
+        orangeBand.setAttribute('fill', '#ea580c'); // オレンジ系バンド
+        group.appendChild(orangeBand);
+
+        targetContainer.appendChild(group);
+    });
+
+    return { backContainer, frontContainer };
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", runOutriggerDebug);
+} else {
+  runOutriggerDebug();
+}
+
+function runOutriggerDebug() {
+    const item = document.getElementById("fixed-outrigger-item"); if (!item) return;
+    if (typeof drawFixedOutrigger === 'function') {
+        drawFixedOutrigger({
+    sheetData: DDData,
+    scaleDivisor: 100,
+    frontKey: 'fr',
+    rearKey:  'rr'
+  });
+    } else {
+        console.warn('[OUTRIGGER_DEBUG] drawFixedOutrigger が未定義です');
+    }
+    debugFixedOutrigger();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', runOutriggerDebug);
+} else {
+    runOutriggerDebug();
 }
