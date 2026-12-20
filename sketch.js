@@ -4180,7 +4180,6 @@ function captureCarrierBase() {
     const sideCenterX = bbox.x + bbox.width / 2;
     const shortWidth = bbox.width * 0.42;
 
-    // 基準となるタイヤX座標（-14.25, 13.25）
     const defaultCxList = [-14.25, 13.25];
     const baseTireCxList = tireCircles.map((circle, idx) => {
         if (circle === rearTireEl) return -14.25;
@@ -4218,14 +4217,10 @@ function updateCarrierTurnProjection(angleDeg) {
     const tireGroup = document.querySelector('.Tire');
     if (!ptEl || !tireGroup) return;
 
-const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
-const rad = (normAngle * Math.PI) / 180;
-const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
-
-    // 旋回角度 180° ± 45°（135°〜225°）のときに前後反転
+    const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
+    const rad = (normAngle * Math.PI) / 180;
+    const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
     const isReversed = normAngle >= 135 && normAngle <= 225;
-
-    
 
     // 1. パワートレインのX位置・幅の設定
     const activeSideCenterX = isReversed
@@ -4239,7 +4234,7 @@ const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
     ptEl.setAttribute('x', targetX);
     ptEl.setAttribute('width', targetWidth);
 
-   // 2. タイヤ（.Tire circle）のX座標を180±45°（135°〜225°）で符号反転（-14.25 <-> 14.25, 13.25 <-> -13.25）
+    // 2. 側面タイヤ（.Tire circle）のX座標更新
     const sideCircles = Array.from(tireGroup.querySelectorAll('circle'));
     sideCircles.forEach((circle, idx) => {
         const origCx = carrierBase.baseTireCxList?.[idx] ?? (parseFloat(circle.getAttribute('cx')) || 0);
@@ -4247,7 +4242,7 @@ const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
         circle.setAttribute('cx', nextCx);
     });
 
-    // 3. 前方・後方表示時の背面タイヤ描画
+    // 3. 90° / 270° 帯の背面タイヤ描画（車体幅 targetWidth 内に収める）
     const svgNS = 'http://www.w3.org/2000/svg';
     let backTiresGroup = document.getElementById('front-rear-back-tires');
     if (!backTiresGroup) {
@@ -4279,22 +4274,32 @@ const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
     });
     backTiresGroup.style.display = '';
 
-    const w = carrierBase.tireWidth;
+    const ptY = parseFloat(ptEl.getAttribute('y')) || carrierBase.y;
+    const ptHeight = parseFloat(ptEl.getAttribute('height')) || carrierBase.height;
+    const bodyBottomY = ptY + ptHeight;
+
+    // 車体幅の左右端から内側へ収めるための最大タイヤ幅とオフセット
+    const maxSingleTireW = Math.max(1.2, targetWidth * 0.28);
+    const w = Math.min(carrierBase.tireWidth, maxSingleTireW);
+    const maxOffset = Math.max(0, targetWidth / 2 - w / 2 - 0.15);
+    const offsetX = Math.min(carrierBase.trackOffsetX, maxOffset);
+
+    // 車体下端（bodyBottomY）を基準に高さを抑えて収める
     const h = carrierBase.tireHeight;
-    const y = carrierBase.axleY - h / 2;
+    const y = bodyBottomY - h * 0.55;
     const trackSign = isReversed ? -1 : 1;
 
     const leftRect = document.getElementById('back-tire-left');
     const rightRect = document.getElementById('back-tire-right');
 
     if (leftRect) {
-        leftRect.setAttribute('x', targetCenterX - trackSign * carrierBase.trackOffsetX - w / 2);
+        leftRect.setAttribute('x', targetCenterX - trackSign * offsetX - w / 2);
         leftRect.setAttribute('y', y);
         leftRect.setAttribute('width', w);
         leftRect.setAttribute('height', h);
     }
     if (rightRect) {
-        rightRect.setAttribute('x', targetCenterX + trackSign * carrierBase.trackOffsetX - w / 2);
+        rightRect.setAttribute('x', targetCenterX + trackSign * offsetX - w / 2);
         rightRect.setAttribute('y', y);
         rightRect.setAttribute('width', w);
         rightRect.setAttribute('height', h);
@@ -4536,28 +4541,48 @@ function getMinOutriggerBaseCx(options = {}) {
   return 15; // データ未取得時のフォールバック
 }
 
-function getOutriggerCenterXBySide(side, options = {}) {
-  const rawAngle = options.angleDeg ?? options.degree ?? cabinAngle;
-  const normDeg = (((Number(rawAngle) || 0) % 360) + 360) % 360;
-
-  const isSide90Band  = normDeg >= 45  && normDeg <= 135;
-  const isSide270Band = normDeg >= 225 && normDeg <= 315;
-  if (!isSide90Band && !isSide270Band) {
-    return null;
-  }
-
-  const sheetBase = BaseData?.[12]?.[3];
-  const fallbackCx = Number.isFinite(Number(sheetBase)) ? Number(sheetBase) / 200 : 15;
-  const rawBaseCx = Number.isFinite(options.centerX) ? options.centerX : fallbackCx;
-  const spanX = Number.isFinite(options.spanX) ? options.spanX : 12;
-
-  const ratio = getOutriggerRatioBySide(side, options);
-  const dirSign = isSide90Band ? 1 : -1;
-  const baseCx = dirSign === -1 ? -Math.abs(rawBaseCx) : Math.abs(rawBaseCx);
-
-  return baseCx + dirSign * spanX * ratio;
+function getOutriggerWidthMmByLevel(level) {
+    const maxNum = Math.max(1, Number(outriggerNumber) || 1);
+    const num = Math.max(1, Math.min(maxNum, Number(level) || 1));
+    const row = BaseData?.[11 + num];
+    const mm = Number(row?.[3]);
+    return Number.isFinite(mm) ? mm : null;
 }
 
+function getOutriggerCenterXBySide(side, options = {}) {
+    const rawAngle = options.angleDeg ?? options.degree ?? cabinAngle;
+    const normDeg = (((Number(rawAngle) || 0) % 360) + 360) % 360;
+
+    const isSide90Band  = normDeg >= 45  && normDeg <= 135;
+    const isSide270Band = normDeg >= 225 && normDeg <= 315;
+    if (!isSide90Band && !isSide270Band) {
+        return null;
+    }
+
+    const states = typeof outriggerStates === 'object' && outriggerStates
+        ? outriggerStates
+        : { fl: 1, fr: 1, rl: 1, rr: 1 };
+
+    const sideKey = options.sideKey;
+    const level = (sideKey && Object.prototype.hasOwnProperty.call(states, sideKey))
+        ? (Number(states[sideKey]) || 1)
+        : Math.min(...(side === 'front' ? ['fl', 'fr'] : ['rl', 'rr']).map(k => Number(states[k]) || 1));
+
+    const widthMm = getOutriggerWidthMmByLevel(level);
+    const dirSign = isSide90Band ? 1 : -1;
+
+    if (widthMm !== null) {
+        // 両側芯〜芯(mm) -> 片側芯位置(m)
+        const halfSpanM = widthMm / 200;
+        return dirSign * halfSpanM;
+    }
+
+    // フォールバック
+    const ratio = getOutriggerRatioBySide(side, options);
+    const baseCx = Number.isFinite(options.centerX) ? options.centerX : 0.82;
+    const spanX = Number.isFinite(options.spanX) ? options.spanX : 1.555;
+    return dirSign * (baseCx + spanX * ratio);
+}
 
 function getTurnBand(angleDeg) {
     const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
@@ -4633,8 +4658,9 @@ function drawFixedOutrigger(options = {}) {
         const group = document.createElementNS(svgNs, 'g');
         group.setAttribute('id', `fixed-outrigger-item-${side}`);
         group.setAttribute('data-outrigger-side', side);
-        if (!isBack) {
-            group.setAttribute('opacity', '0.72');
+        const bandOpacity = getOutriggerBandOpacity(side, angleDeg, options);
+        if (bandOpacity < 1) {
+            group.setAttribute('opacity', String(bandOpacity));
         }
 
         // ★ 1. 車体側面〜アウトリガー中心を結ぶビーム（張り出し梁）
@@ -4687,6 +4713,23 @@ function drawFixedOutrigger(options = {}) {
         group.appendChild(greenBand);
 
         targetContainer.appendChild(group);
+
+        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : 0.175;
+const padOuterX = cx + dirSign * padOverhangM;
+const padX = Math.min(cx, padOuterX);
+const padW = Math.max(0.05, Math.abs(padOuterX - cx));
+const padY = startY + lengths[2] - Math.max(0.4, (lengths[1] || 0.8) * 0.5);
+const padH = Math.max(0.8, (lengths[1] || 0.8));
+
+const padEl = document.createElementNS(svgNs, 'rect');
+padEl.setAttribute('class', 'outrigger-pad-extension');
+padEl.setAttribute('x', String(padX));
+padEl.setAttribute('y', String(padY));
+padEl.setAttribute('width', String(padW));
+padEl.setAttribute('height', String(padH));
+padEl.setAttribute('rx', '0.05');
+padEl.setAttribute('fill', '#f39c12');
+group.appendChild(padEl);
     });
 
     return { backContainer, frontContainer };
@@ -4759,8 +4802,9 @@ function drawLeftOutrigger(options = {}) {
         const group = document.createElementNS(svgNs, 'g');
         group.setAttribute('id', `fixed-outrigger-left-${side}`);
         group.setAttribute('data-outrigger-side', side);
-        if (!isBack) {
-            group.setAttribute('opacity', '0.72');
+        const bandOpacity = getOutriggerBandOpacity(side, angleDeg, options);
+        if (bandOpacity < 1) {
+            group.setAttribute('opacity', String(bandOpacity));
         }
 
         const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
@@ -4808,6 +4852,23 @@ function drawLeftOutrigger(options = {}) {
         group.appendChild(orangeBand);
 
         targetContainer.appendChild(group);
+
+        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : 0.175;
+const padOuterX = cx + dirSign * padOverhangM;
+const padX = Math.min(cx, padOuterX);
+const padW = Math.max(0.05, Math.abs(padOuterX - cx));
+const padY = startY + lengths[2] - Math.max(0.4, (lengths[1] || 0.8) * 0.5);
+const padH = Math.max(0.8, (lengths[1] || 0.8));
+
+const padEl = document.createElementNS(svgNs, 'rect');
+padEl.setAttribute('class', 'outrigger-pad-extension');
+padEl.setAttribute('x', String(padX));
+padEl.setAttribute('y', String(padY));
+padEl.setAttribute('width', String(padW));
+padEl.setAttribute('height', String(padH));
+padEl.setAttribute('rx', '0.05');
+padEl.setAttribute('fill', '#f39c12');
+group.appendChild(padEl);
     });
 
     return { backContainer, frontContainer };
@@ -4838,4 +4899,19 @@ if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', runOutriggerDebug);
 } else {
     runOutriggerDebug();
+}
+
+function getOutriggerBandOpacity(side, angleDeg, options = {}) {
+    const { isSide90Band, isSide270Band } = getTurnBand(angleDeg);
+    const frontOpacity90 = Number.isFinite(options.frontOpacity90) ? options.frontOpacity90 : 0.72;
+    const rearOpacity270 = Number.isFinite(options.rearOpacity270) ? options.rearOpacity270 : 0.72;
+    const defaultOpacity = Number.isFinite(options.defaultOpacity) ? options.defaultOpacity : 1;
+
+    if (isSide90Band) {
+        return side === 'front' ? frontOpacity90 : 1;
+    }
+    if (isSide270Band) {
+        return side === 'rear' ? rearOpacity270 : 1;
+    }
+    return defaultOpacity;
 }
