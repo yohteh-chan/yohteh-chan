@@ -202,6 +202,10 @@
     <div id="tab-boom" class="tab-content active">
         <input type="button" id="specail-boom-button" value="特殊伸縮" class="toggle-btn">
     <div class="popup-body">   
+        <button type="button" id="boom-hook-trigger" class="boom-hook-trigger" aria-label="フック・掛け数設定">
+        <span id="boom-hook-icon" class="boom-hook-icon"></span>
+        <span id="boom-hook-caption" class="boom-hook-caption">1本</span>
+    </button>
         <div class="arc-slider-container">
             <!-- 円弧スライダー描画用SVG -->
             <svg id="arc-slider-svg" viewBox="0 0 200 200" width="200" height="200">
@@ -342,6 +346,47 @@
             </div>
             <input type="range" id="outrigger-slider" min="1" max="3" step="1" value="1" disabled>
             <div id="outrigger-slider-ticks" class="outrigger-slider-ticks"></div>
+        </div>
+    </div>
+</dialog>
+
+<!-- フック重量・ワイヤー掛け数設定用ダイアログ -->
+<dialog id="hook-setting-dialog" class="popup-window">
+    <div id="hook-setting-dialog-header" class="popup-header">
+        <span>フック・掛け数設定</span>
+        <div class="header-controls">
+            <button type="button" class="pin-btn" title="位置を固定">📌</button>
+            <button type="button" id="hook-setting-close-btn" class="close-btn">&times;</button>
+        </div>
+    </div>
+    <div class="popup-body hook-dialog-body">
+        <div class="hook-setting-row">
+            <label for="hook-type-select">フック種類</label>
+            <div class="hook-select-with-unit">
+                <select id="hook-type-select"></select>
+                <span class="hook-unit">t</span>
+            </div>
+        </div>
+
+        <div class="hook-setting-row">
+            <span>フック重量</span>
+            <span id="hook-weight-value">0 kg</span>
+        </div>
+
+        <div class="hook-setting-row">
+            <label for="wire-parts-select">ワイヤー掛け数</label>
+            <div class="hook-select-with-unit">
+                <select id="wire-parts-select">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="4">4</option>
+                    <option value="6">6</option>
+                    <option value="8">8</option>
+                    <option value="10">10</option>
+                    <option value="12">12</option>
+                </select>
+                <span class="hook-unit">本</span>
+            </div>
         </div>
     </div>
 </dialog>

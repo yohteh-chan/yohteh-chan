@@ -211,6 +211,373 @@ let rawFrontX;
 let rawRearX;
 let rawPosY;
 
+let rawEngineRoomSideWidth;
+
+// フック・掛け数グローバル状態
+let hookWeightKg = 0;         // 選択中フックの重さ(kg)
+let wireParts = 4;            // ジブ未装着時の掛け数
+let savedWireParts = 4;       // ジブ装着前の掛け数を退避
+let wirePartsOptions = [4];   // 製品情報 B34 から取得する掛け数候補
+let hookMasterList = [];      // 製品情報 S〜U列 から取得するフック一覧
+let selectedHookIndex = 0;    // 現在選択中のフックインデックス
+
+// 製品情報 B34（0-indexed: row 33, col 1）から掛け数候補を取得（例: "4,8" -> [4, 8]）
+function loadWirePartsFromBaseData(sheetData) {
+    const raw = sheetData?.[33]?.[1];
+    const parsed = String(raw ?? '')
+        .split(',')
+        .map(v => Number(v.trim()))
+        .filter(n => Number.isFinite(n) && n > 0);
+
+    wirePartsOptions = parsed.length > 0 ? parsed : [4];
+    if (!wirePartsOptions.includes(wireParts)) {
+        wireParts = wirePartsOptions[0];
+        savedWireParts = wireParts;
+    }
+
+   const selectEl = document.getElementById('wire-parts-select');
+    if (selectEl) {
+        selectEl.innerHTML = wirePartsOptions
+            .map(n => `<option value="${n}">${n}</option>`)
+            .join('');
+    }
+}
+
+// 製品情報 S〜U列（col 18, 19, 20）からフック一覧を取得
+function loadHooksFromBaseData(sheetData) {
+    if (!Array.isArray(sheetData)) return;
+
+    const list = [];
+    // 3行目（0-indexed: 2）以降を走査（"フック数" 行はスキップ）
+    for (let r = 2; r < sheetData.length; r++) {
+        const labelS = String(sheetData[r]?.[18] ?? '').trim(); // S列（例: "子1  kg", "親1  kg"）
+        const weightRaw = sheetData[r]?.[19];                   // T列（重さ kg）
+        const nameU = String(sheetData[r]?.[20] ?? '').trim();  // U列（フック名: 例 "1.8", "13"）
+
+        if (!labelS || labelS.includes('フック数')) continue;
+        if (!labelS.includes('親') && !labelS.includes('子')) continue;
+
+        const weightKg = Number(weightRaw);
+        list.push({
+            type: labelS.includes('子') ? 'child' : 'parent',
+            rawLabel: labelS,
+            name: nameU || labelS,
+            weightKg: Number.isFinite(weightKg) ? weightKg : 0
+        });
+    }
+
+    hookMasterList = list;
+
+    // 初期選択は「親」があれば最初の親、なければ先頭
+    const defaultParentIdx = hookMasterList.findIndex(h => h.type === 'parent');
+    selectedHookIndex = defaultParentIdx >= 0 ? defaultParentIdx : 0;
+
+    if (hookMasterList[selectedHookIndex]) {
+        hookWeightKg = hookMasterList[selectedHookIndex].weightKg;
+    }
+
+    renderHookSelectOptions();
+}
+
+function renderHookSelectOptions() {
+    const hookSelectEl = document.getElementById('hook-type-select');
+    if (!hookSelectEl) return;
+
+    hookSelectEl.innerHTML = hookMasterList
+        .map((h, idx) => `<option value="${idx}">${h.name}</option>`)
+        .join('');
+    hookSelectEl.value = String(selectedHookIndex);
+}
+
+function formatHookTonLabel(hook) {
+    if (!hook?.name) return '';
+    const raw = String(hook.name).trim();
+    return /t$/i.test(raw) ? raw : `${raw}t`;
+}
+
+// 親フック（面取りブロック＋フック）：赤色＋中央にトン数表示
+function createMainHookSvgIcon(tonLabel = '') {
+    const headColor = '#d80606';
+    const labelText = tonLabel ? `
+        <text x="32" y="42"
+              fill="#fff"
+              font-size="13"
+              font-weight="700"
+              text-anchor="middle"
+              dominant-baseline="central">${tonLabel}</text>
+    ` : '';
+
+    return `
+        <svg viewBox="0 0 64 104" aria-hidden="true">
+            <path d="M22 4 L42 4 L54 22 L54 46 L42 64 L37 64 L37 72 L27 72 L27 64 L22 64 L10 46 L10 22 Z"
+                  fill="${headColor}" />
+            <path d="M32 70
+                     A 14 14 0 1 1 18 84
+                     L 26 84
+                     A 6.5 6.5 0 1 0 32 77.5
+                     L 32 70 Z"
+                  fill="${headColor}" />
+            <path d="M18 84 L26 84 L15 79 L13 87 Z" fill="${headColor}" />
+            ${labelText}
+        </svg>
+    `;
+}
+
+
+// ジブ装着時（ジブ設定モーダルと同系統のフックアイコン）
+function createJibHookButtonSvgIcon() {
+    const headColor = '#d80606';
+    return `
+        <svg viewBox="0 0 28 54" aria-hidden="true">
+            <rect x="5" y="2" width="18" height="27" rx="1"
+                  fill="none" stroke="${headColor}" stroke-width="3" />
+            <path d="M11 29 L11 33.5 L17 33.5 L17 29" fill="${headColor}" />
+            <path d="M14 33.5 A 8.5 8.5 0 1 1 5.5 42 L 8.8 42 A 5.2 5.2 0 1 0 14 36.8 Z"
+                  fill="${headColor}" />
+        </svg>
+    `;
+}
+
+function getEffectiveWireParts() {
+    const currentHook = hookMasterList[selectedHookIndex];
+    if (jibB === 1 || currentHook?.type === 'child') {
+        return 1;
+    }
+    return wireParts;
+}
+
+function getCurrentSelectedHook() {
+    if (jibB === 1) {
+        // ジブモード時は「子」フックを優先参照
+        return hookMasterList.find(h => h.type === 'child') || hookMasterList[selectedHookIndex] || null;
+    }
+    return hookMasterList[selectedHookIndex] || null;
+}
+
+function syncBoomHookButton() {
+    const iconEl = document.getElementById('boom-hook-icon');
+    const captionEl = document.getElementById('boom-hook-caption');
+    const selectEl = document.getElementById('wire-parts-select');
+    const hookSelectEl = document.getElementById('hook-type-select');
+    const weightTextEl = document.getElementById('hook-weight-value');
+    const noteEl = document.getElementById('hook-jib-lock-note');
+    const subInfoEl = document.querySelector('.hook-sub-info');
+
+    const isJibAttached = jibB === 1;
+    const currentHook = getCurrentSelectedHook();
+    const isChildHook = Boolean(currentHook && currentHook.type === 'child');
+    const isSingleLineLocked = isJibAttached || isChildHook;
+    const effectiveParts = getEffectiveWireParts();
+
+
+    const hookDialogEl = document.getElementById('hook-setting-dialog');
+    if (hookDialogEl) {
+        hookDialogEl.dataset.singleLineLocked = isSingleLineLocked ? '1' : '0';
+        if (!isSingleLineLocked) {
+            delete hookDialogEl.dataset.lockNoteVisible;
+        }
+    }
+    if (noteEl && !isSingleLineLocked) {
+        noteEl.style.display = 'none';
+    }
+    if (currentHook) {
+        hookWeightKg = currentHook.weightKg;
+    }
+
+    const tonLabel = formatHookTonLabel(currentHook);
+
+if (iconEl) {
+    iconEl.innerHTML = (isJibAttached || isChildHook)
+        ? createJibHookButtonSvgIcon()
+        : createMainHookSvgIcon(tonLabel);
+}
+
+    if (captionEl) {
+        captionEl.textContent = `${effectiveParts}本`;
+    }
+
+    if (selectEl) {
+        if (isSingleLineLocked) {
+            if (!selectEl.querySelector('option[value="1"]')) {
+                const opt1 = document.createElement('option');
+                opt1.value = '1';
+                opt1.textContent = '1';
+                opt1.dataset.tempJib = '1';
+                selectEl.prepend(opt1);
+            }
+            if (!isJibAttached && wirePartsOptions.includes(Number(selectEl.value))) {
+                savedWireParts = Number(selectEl.value);
+            }
+            selectEl.value = '1';
+            selectEl.disabled = true;
+        } else {
+            if (!wirePartsOptions.includes(1)) {
+                selectEl.querySelector('option[data-temp-jib="1"]')?.remove();
+            }
+            selectEl.disabled = false;
+            const restoreVal = wirePartsOptions.includes(savedWireParts) ? savedWireParts : wireParts;
+            selectEl.value = String(restoreVal);
+        }
+    }
+
+    if (hookSelectEl && hookMasterList.length > 0) {
+        const displayIdx = isJibAttached
+            ? Math.max(0, hookMasterList.findIndex(h => h.type === 'child'))
+            : selectedHookIndex;
+        hookSelectEl.value = String(displayIdx);
+        hookSelectEl.disabled = isJibAttached;
+    }
+
+    if (weightTextEl) {
+        weightTextEl.textContent = `${hookWeightKg} kg`;
+    }
+
+    if (noteEl) {
+        noteEl.style.display = isSingleLineLocked ? 'block' : 'none';
+    }
+
+    if (subInfoEl) {
+    const hookLabel = currentHook ? `${tonLabel || currentHook.name}フック` : 'フック';
+    subInfoEl.textContent = `${hookLabel} ${hookWeightKg}kg\u3000:\u3000${effectiveParts}本`;
+}
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const triggerBtn = document.getElementById('boom-hook-trigger');
+    const hookDialog = document.getElementById('hook-setting-dialog');
+    const hookHeader = document.getElementById('hook-setting-dialog-header');
+    const closeBtn = document.getElementById('hook-setting-close-btn');
+    const weightInput = document.getElementById('hook-weight-input');
+    const partsSelect = document.getElementById('wire-parts-select');
+    const noteEl = document.getElementById('hook-jib-lock-note');
+
+    if (hookDialog && hookHeader && typeof makeElementDraggable === 'function' && !hookHeader.dataset.dragBound) {
+    hookHeader.dataset.dragBound = '1';
+    makeElementDraggable(hookDialog, hookHeader);
+}
+
+    if (weightInput) {
+        weightInput.value = String(hookWeightKg);
+        weightInput.addEventListener('input', () => {
+            const parsed = Number(weightInput.value);
+            hookWeightKg = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+            syncBoomHookButton();
+        });
+    }
+    const lockNoteTargets = [
+        document.getElementById('hook-type-select'),
+        document.getElementById('wire-parts-select')
+    ].filter(Boolean);
+
+    const setLockNoteHover = (visible) => {
+        if (!hookDialog) return;
+        const isLocked = hookDialog.dataset.singleLineLocked === '1';
+        if (visible && isLocked) {
+            hookDialog.dataset.lockNoteVisible = '1';
+            if (noteEl) noteEl.style.display = 'block';
+        } else {
+            delete hookDialog.dataset.lockNoteVisible;
+            if (noteEl) noteEl.style.display = 'none';
+        }
+    };
+
+    lockNoteTargets.forEach((el) => {
+        el.addEventListener('pointerenter', () => setLockNoteHover(true));
+        el.addEventListener('pointerleave', () => setLockNoteHover(false));
+        el.addEventListener('focus', () => setLockNoteHover(true));
+        el.addEventListener('blur', () => setLockNoteHover(false));
+    });
+
+    if (partsSelect) {
+        partsSelect.addEventListener('change', () => {
+            if (jibB === 1) {
+                partsSelect.value = '1';
+                return;
+            }
+            wireParts = Number(partsSelect.value) || 1;
+            savedWireParts = wireParts;
+            syncBoomHookButton();
+        });
+    }
+
+
+
+    // フックモーダルを開く側
+triggerBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    syncBoomHookButton();
+    if (!hookDialog) return;
+
+    if (!hookDialog.hasAttribute('open')) {
+        const rect = triggerBtn.getBoundingClientRect();
+        const x = Math.min(window.innerWidth - 260, Math.max(12, rect.left - 240));
+        const y = Math.min(window.innerHeight - 220, Math.max(12, rect.top));
+        if (typeof setDialogPosition === 'function') {
+            setDialogPosition(hookDialog, x, y);
+        } else {
+            hookDialog.style.transform = `translate(${x}px, ${y}px)`;
+        }
+        hookDialog.setAttribute('open', '');
+    }
+    if (typeof bringToFront === 'function') bringToFront(hookDialog);
+});
+
+    closeBtn?.addEventListener('click', () => {
+        hookDialog?.removeAttribute('open');
+    });
+
+
+    const hookSelect = document.getElementById('hook-type-select');
+    if (hookSelect) {
+        hookSelect.addEventListener('change', () => {
+            if (jibB === 1) return;
+            selectedHookIndex = Number(hookSelect.value) || 0;
+            if (hookMasterList[selectedHookIndex]) {
+                hookWeightKg = hookMasterList[selectedHookIndex].weightKg;
+            }
+            syncBoomHookButton();
+        });
+    }
+
+
+    syncBoomHookButton();
+});
+
+// メーカー別の規定色（ここを変えるだけで一括変更できます）
+const CRANE_DEFAULT_COLOR = '#f7b95c';
+
+const CRANE_COLORS = {
+    primary: CRANE_DEFAULT_COLOR, // ブーム・キャビン・エンジンルーム・アウトリガー等
+    stroke: '#f7b95c',            // エンジンルーム枠線
+    opacity:1                // 塗りの不透明度（0.0〜1.0）
+};
+
+function applyCraneColors(colors = CRANE_COLORS) {
+    const primary = colors.primary || CRANE_DEFAULT_COLOR;
+    const stroke  = colors.stroke  || '#f7b95c';
+    const opacity = colors.opacity ?? 1;
+
+    const root = document.documentElement;
+    root.style.setProperty('--crane-primary', primary);
+    root.style.setProperty('--engine-room-stroke', stroke);
+    root.style.setProperty('--crane-opacity', String(opacity));
+
+    ['engine-room', 'engine-room-side'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.setAttribute('fill', primary);
+        el.setAttribute('fill-opacity', String(opacity));
+        el.setAttribute('stroke', stroke);
+        el.setAttribute('stroke-opacity', '1');
+    });
+
+    const cabinEl = document.getElementById('Cabin');
+    if (cabinEl) {
+        cabinEl.setAttribute('fill', primary);
+        cabinEl.setAttribute('fill-opacity', String(opacity));
+    }
+}
+
 let jibSheetsData = {};
 
 let outriggerInnerMode = 'X'; // 製品情報 D12 ('H' または 'X')
@@ -803,12 +1170,30 @@ try {
 
    BaseData = data["製品情報"];
    swapProductInfoF3toF6(BaseData);
+   loadWirePartsFromBaseData(BaseData); // ★ B34から掛け数を読み込み
+   loadHooksFromBaseData(BaseData);     // ★ S〜U列からフックを読み込み
+   syncBoomHookButton();
    DDData = data["描画情報"];
    
    outriggerInnerMode = resolveOutriggerInnerMode(BaseData);
 
    if (typeof drawFixedOutrigger === "function") {
-  drawFixedOutrigger({ sheetData: DDData, scaleDivisor: 100 });
+    drawFixedOutrigger({
+        sheetData: DDData,
+        scaleDivisor: 100,
+        frontKey: 'fr',
+        rearKey: 'rr',
+        colorSide: 'green'
+    });
+}
+if (typeof drawLeftOutrigger === "function") {
+    drawLeftOutrigger({
+        sheetData: DDData,
+        scaleDivisor: 100,
+        frontKey: 'fl',
+        rearKey: 'rl',
+        colorSide: 'orange'
+    });
 }
    updateEngineRoom(BaseData, DDData);
  
@@ -875,6 +1260,7 @@ if (slJibDisplay) {
  rawPosY=DDData[1][10];
     
    
+   rawEngineRoomSideWidth = DDData[7]?.[10];
 
 
     for (let i = 1; i <= BN; i++) {
@@ -1218,6 +1604,7 @@ if (val <= 0 || (val > 0 && val < minStep)) {
      updateJibAngleLockState();
      syncJibHookButtonsState();
      syncOutriggerMinLockUI();
+     syncBoomHookButton();
 
 });
 
@@ -1706,14 +2093,11 @@ function logCurrentSelection(actionType) {
     
 
     } finally {
-        // 2. すべての初期化が完了したらブロックを解除
         isInitializing = false;
         jibIsInitializing = false;
-        
     }
 
-    // 3. 初期化が完了したこのタイミングで、1度だけ画面・計算を更新する
-    dengerAngle();
+    CabinAngle();
     syncAllOutriggerVisuals();
     
 }
@@ -2192,26 +2576,30 @@ const zone = getZoneType(normAngle, FrontAngle, RearAngle);
     }
     syncCabinRotationUI();
     updateCarrierTurnProjection(normAngle);
-    syncRightSideOrderByTurn(normAngle);
     updateEngineRoom(getEngineRoomZone(normAngle));
+    updateEngineRoomSide90(normAngle);
+    syncRightSideOrderByTurn(normAngle);
 
-if (typeof drawFixedOutrigger === 'function') {
+if (typeof drawFixedOutrigger === "function") {
     drawFixedOutrigger({
         sheetData: DDData,
         scaleDivisor: 100,
         frontKey: 'fr',
-        rearKey:  'rr'
+        rearKey: 'rr',
+        colorSide: 'green'
     });
 }
-
-if (typeof drawLeftOutrigger === 'function') {
+if (typeof drawLeftOutrigger === "function") {
     drawLeftOutrigger({
         sheetData: DDData,
         scaleDivisor: 100,
         frontKey: 'fl',
-        rearKey:  'rl'
+        rearKey: 'rl',
+        colorSide: 'orange'
     });
 }
+
+
 
 }
 
@@ -2277,7 +2665,135 @@ function enableScroll() {
 
 // モーダルのピン留め状態を管理するフラグ（全体で参照できるように外に配置）
 let isBoomDialogPinned = false;
+const modalPinState = new WeakMap();
 
+function isModalPinned(dialogEl) {
+    if (!dialogEl) return false;
+    return Boolean(modalPinState.get(dialogEl) ?? (dialogEl.dataset.pinned === '1'));
+}
+
+function setModalPinned(dialogEl, pinned) {
+    if (!dialogEl) return;
+    const next = Boolean(pinned);
+    modalPinState.set(dialogEl, next);
+    dialogEl.dataset.pinned = next ? '1' : '0';
+
+    const pinBtn = dialogEl.querySelector('.pin-btn');
+    if (pinBtn) {
+        pinBtn.classList.toggle('pinned', next);
+        pinBtn.setAttribute('aria-pressed', String(next));
+    }
+
+    const headerEl = dialogEl.querySelector('.popup-header, .dialog-tabs');
+    if (headerEl) {
+        headerEl.style.cursor = next ? 'default' : 'move';
+    }
+}
+
+function setDialogPosition(dialogEl, x, y) {
+    if (!dialogEl) return;
+    const nx = Number.isFinite(x) ? x : 0;
+    const ny = Number.isFinite(y) ? y : 0;
+    dialogEl.dataset.x = String(nx);
+    dialogEl.dataset.y = String(ny);
+    dialogEl.style.transform = `translate(${nx}px, ${ny}px)`;
+}
+
+function getDialogPosition(dialogEl) {
+    if (!dialogEl) return { x: 0, y: 0 };
+    const dx = Number(dialogEl.dataset.x);
+    const dy = Number(dialogEl.dataset.y);
+    if (Number.isFinite(dx) && Number.isFinite(dy)) {
+        return { x: dx, y: dy };
+    }
+    const transform = window.getComputedStyle(dialogEl).transform;
+    if (transform && transform !== 'none') {
+        const m = new DOMMatrix(transform);
+        return { x: m.e, y: m.f };
+    }
+    const r = dialogEl.getBoundingClientRect();
+    return { x: r.left, y: r.top };
+}
+
+function makeElementDraggable(dialogEl, headerEl) {
+
+    if (!dialogEl || !headerEl) return;
+
+    let isDragging = false;
+    let startX = 0;
+    let startY = 0;
+    let currentX = 0;
+    let currentY = 0;
+    let pointerMoved = false;
+
+    if (!modalPinState.has(dialogEl)) {
+        setModalPinned(dialogEl, false);
+    }
+
+    const pinBtn = headerEl.querySelector('.pin-btn') || dialogEl.querySelector('.pin-btn');
+    if (pinBtn && !pinBtn.dataset.pinBound) {
+        pinBtn.dataset.pinBound = '1';
+        pinBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setModalPinned(dialogEl, !isModalPinned(dialogEl));
+        });
+    }
+
+    dialogEl.addEventListener('pointerdown', () => {
+        if (typeof bringToFront === 'function') bringToFront(dialogEl);
+    });
+
+    headerEl.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button, .close-btn, .pin-btn, .tab-btn, select, input')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+        e.preventDefault();
+        isDragging = true;
+        pointerMoved = false;
+
+        try {
+            headerEl.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        const pos = getDialogPosition(dialogEl);
+        currentX = pos.x;
+        currentY = pos.y;
+        startX = e.clientX - currentX;
+        startY = e.clientY - currentY;
+
+        headerEl.style.cursor = 'grabbing';
+        if (typeof bringToFront === 'function') bringToFront(dialogEl);
+    });
+
+    headerEl.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        const nextX = e.clientX - startX;
+        const nextY = e.clientY - startY;
+        if (Math.abs(nextX - currentX) > 3 || Math.abs(nextY - currentY) > 3) {
+            pointerMoved = true;
+            dialogEl.dataset.tabDrag = '1';
+        }
+        currentX = nextX;
+        currentY = nextY;
+        setDialogPosition(dialogEl, currentX, currentY);
+    });
+
+    const stopDrag = (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        try {
+            headerEl.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+        headerEl.style.cursor = isModalPinned(dialogEl) ? 'default' : 'move';
+        if (pointerMoved) {
+            setTimeout(() => { delete dialogEl.dataset.tabDrag; }, 0);
+        }
+    };
+
+    headerEl.addEventListener('pointerup', stopDrag);
+    headerEl.addEventListener('pointercancel', stopDrag);
+}
+window.makeElementDraggable = makeElementDraggable;
 // モーダル・ダイアログ制御
 document.addEventListener('DOMContentLoaded', () => {
     initCraneSelector();
@@ -2297,7 +2813,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let activeBtn = null;
 
     let posX = 0, posY = 0;
-    let isBoomDialogPinned = false; // 未定義エラー防止のための変数定義
     let highestZIndex = 1000;
 
     let tabDrag = false;
@@ -2331,11 +2846,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 function bringToFront(dialogEl) {
-        if (!dialogEl) return;
-        highestZIndex++;
-        dialogEl.style.zIndex = highestZIndex;
+    if (!dialogEl) return;
+    if (dialogEl.id === 'hook-setting-dialog') {
+        dialogEl.style.zIndex = '99999';
+        return;
     }
-
+    highestZIndex++;
+    // フックモーダル(99999)より後ろに収める
+    if (highestZIndex >= 99990) highestZIndex = 1000;
+    dialogEl.style.zIndex = String(highestZIndex);
+}
     
 
     // ★ピン留めボタンのイベント設定
@@ -2344,6 +2864,7 @@ function bringToFront(dialogEl) {
             e.stopPropagation();
             isBoomDialogPinned = !isBoomDialogPinned;
             pinBtn.classList.toggle('pinned', isBoomDialogPinned);
+            syncSharedPinButtons();
         });
         
     }
@@ -2375,23 +2896,6 @@ function bringToFront(dialogEl) {
         });
     }
 
-    // ダイアログ外のクリックで閉じる処理
-    document.addEventListener('pointerdown', (e) => {
-        if (dialog && dialog.open && !isBoomDialogPinned) {
-            const isClickInsideDialog = dialog.contains(e.target);
-            const isClickOnTrigger = 
-                (boomGroup && boomGroup.contains(e.target)) ||
-                (BoomTrigger && BoomTrigger.contains(e.target));
-
-                refreshAfterOutriggerChange();
-
-            if (!isClickInsideDialog && !isClickOnTrigger) {
-                dialog.close();
-                enableScroll();
-            }
-          
-        }
-    });
 
     // ドラッグ処理
     let isDragging = false, startX = 0, startY = 0;
@@ -2655,111 +3159,86 @@ updateJibFill();
 }
 
 
-    
+    function syncSharedPinButtons() {
+    document.querySelectorAll('#pin-boom-angle-dialog, #hook-setting-dialog .pin-btn').forEach(btn => {
+        btn.classList.toggle('pinned', isBoomDialogPinned);
+        btn.setAttribute('aria-pressed', String(isBoomDialogPinned));
+    });
+}
 
 
 
-function makeElementDraggable(dialogEl, headerEl) {
-        if (!dialogEl || !headerEl) return;
-
-       
-
-        let isDragging = false;
-        let startX = 0;
-        let startY = 0;
-        let currentX = 0;
-        let currentY = 0;
-        let isPinned = false;
-
-        dialogEl.addEventListener('pointerdown', () => {
-            bringToFront(dialogEl);
-        });
 
 
-        const pinBtn = headerEl.querySelector('.pin-btn');
-        if (pinBtn) {
-            pinBtn.addEventListener('click', (e) => {
-                e.stopPropagation(); // ドラッグ発火を防ぐ
-                isPinned = !isPinned; // フラグの切り替え
 
-                if (isPinned) {
-                    pinBtn.classList.add('pinned');
-                    headerEl.style.cursor = 'default';
-                } else {
-                    pinBtn.classList.remove('pinned');
-                    headerEl.style.cursor = 'move';
-                }
-            });
+
+function isDialogOpen(dialogEl) {
+    if (!dialogEl) return false;
+    return Boolean(dialogEl.open || dialogEl.hasAttribute('open'));
+}
+
+function openIndependentDialog(dialogEl, defaultX, defaultY) {
+    if (!dialogEl) return;
+    if (!isDialogOpen(dialogEl)) {
+        const clampedX = Math.max(8, Math.min(window.innerWidth - 160, defaultX));
+        const clampedY = Math.max(8, Math.min(window.innerHeight - 120, defaultY));
+        setDialogPosition(dialogEl, clampedX, clampedY);
+        if (typeof dialogEl.show === 'function') {
+            dialogEl.show();
         }
-
-        // ドラッグ開始
-        headerEl.addEventListener('pointerdown', (e) => {
-            // 閉じるボタンやピンボタンをクリックした時はドラッグを開始しない
-            if (e.target.closest('.close-btn') || e.target.closest('.pin-btn') || e.target.closest('.tab-btn')) return;
-
-            isDragging = true;
-            headerEl.setPointerCapture(e.pointerId);
-
-            // 現在の transform 位置を取得（まだ未設定なら 0）
-            const transform = window.getComputedStyle(dialogEl).transform;
-            if (transform !== 'none') {
-                const matrix = new DOMMatrix(transform);
-                currentX = matrix.e;
-                currentY = matrix.f;
-            } else {
-                currentX = 0;
-                currentY = 0;
-            }
-
-            startX = e.clientX - currentX;
-            startY = e.clientY - currentY;
-
-            headerEl.style.cursor = 'grabbing';
-        });
-
-        // ドラッグ中
-        headerEl.addEventListener('pointermove', (e) => {
-            if (!isDragging) return;
-
-            currentX = e.clientX - startX;
-            currentY = e.clientY - startY;
-
-            // translate(x, y) で位置を移動
-            dialogEl.style.transform = `translate(${currentX}px, ${currentY}px)`;
-        });
-
-        // ドラッグ終了
-        const stopDrag = (e) => {
-            if (!isDragging) return;
-            isDragging = false;
-            try {
-                headerEl.releasePointerCapture(e.pointerId);
-            } catch (err) {}
-            headerEl.style.cursor = 'move';
-        };
-
-        headerEl.addEventListener('pointerup', stopDrag);
-        headerEl.addEventListener('pointercancel', stopDrag);
-
-        document.addEventListener('pointerdown', (e) => {
-            // ダイアログが開いていない場合は何もしない
-            if (!dialogEl.hasAttribute('open')) return;
-
-            // ピン止めされている場合は閉じない
-            if (isPinned) return;
-
-            // クリックされた要素がダイアログ内部、または開くきっかけ（#power-train等）なら閉じない
-            const isClickInside = dialogEl.contains(e.target);
-            const isPowerTrainClick = e.target.closest('#power-train-rear');
-
-            if (!isClickInside && !isPowerTrainClick) {
-                if (dialogEl.id === 'outrigger-dialog') {
-                    clearOutriggerSelection();
-                }
-                dialogEl.removeAttribute('open');
-            }
-        });
+        dialogEl.setAttribute('open', '');
     }
+    if (typeof bringToFront === 'function') {
+        bringToFront(dialogEl);
+    }
+}
+
+function closeIndependentDialog(dialogEl, { resetPin = false } = {}) {
+    if (!dialogEl) return;
+    if (resetPin) {
+        setModalPinned(dialogEl, false);
+    }
+    if (typeof dialogEl.close === 'function' && dialogEl.open) {
+        dialogEl.close();
+    }
+    dialogEl.removeAttribute('open');
+}
+
+
+
+// 範囲外クリックで閉じる判定（各モーダルのピン留め状態を個別に参照）
+document.addEventListener('pointerdown', (e) => {
+    const boomDialogEl = document.getElementById('boom-angle-dialog');
+    const hookDialogEl = document.getElementById('hook-setting-dialog');
+    const outriggerDialogEl = document.getElementById('outrigger-dialog');
+
+    if (isDialogOpen(hookDialogEl)) {
+        const insideHook = hookDialogEl.contains(e.target);
+        const onHookTrigger = Boolean(e.target.closest('#boom-hook-trigger'));
+        if (!isModalPinned(hookDialogEl) && !insideHook && !onHookTrigger) {
+            closeIndependentDialog(hookDialogEl);
+        }
+    }
+
+    if (isDialogOpen(boomDialogEl)) {
+        const insideBoom = boomDialogEl.contains(e.target);
+        const insideHook = Boolean(hookDialogEl && hookDialogEl.contains(e.target));
+        const onBoomTrigger = Boolean(e.target.closest('#boom, #boom-trigger'));
+        if (!isModalPinned(boomDialogEl) && !insideBoom && !insideHook && !onBoomTrigger) {
+            closeIndependentDialog(boomDialogEl);
+            if (typeof enableScroll === 'function') enableScroll();
+        }
+    }
+
+    if (isDialogOpen(outriggerDialogEl)) {
+        const insideOutrigger = outriggerDialogEl.contains(e.target);
+        const onOutriggerTrigger = Boolean(e.target.closest('#power-train-rear'));
+        if (!isModalPinned(outriggerDialogEl) && !insideOutrigger && !onOutriggerTrigger) {
+            if (typeof clearOutriggerSelection === 'function') clearOutriggerSelection();
+            closeIndependentDialog(outriggerDialogEl);
+        }
+    }
+});
 
     // ----------------------------------------------------
     // アウトリガーダイアログの初期化とイベント設定
@@ -4317,16 +4796,7 @@ function syncRightSideOrderByTurn(angleDeg) {
     const powerTrain = document.getElementById('power-train-rear');
     if (!body || !rearRight || !frontRight || !tireGroup || !powerTrain) return;
 
-    const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
-    const isSide90Band  = normAngle >= 45  && normAngle <= 135;
-    const isSide270Band = normAngle >= 225 && normAngle <= 315;
-
-    const useLeft = isSide270Band && rearLeft && frontLeft;
-    const rearEl  = useLeft ? rearLeft  : rearRight;
-    const frontEl = useLeft ? frontLeft : frontRight;
-
-    const backOutrigger  = isSide270Band ? rearEl  : (isSide90Band ? frontEl : rearEl);
-    const frontOutrigger = isSide270Band ? frontEl : (isSide90Band ? rearEl  : frontEl);
+    const { normAngle, isSide90Band, isSide270Band, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
 
     const moveBeforePowerTrain = (el) => {
         if (!el || el === powerTrain) return;
@@ -4338,19 +4808,63 @@ function syncRightSideOrderByTurn(angleDeg) {
         targetParent.insertBefore(el, powerTrain);
     };
 
+    const moveAfterEl = (el, anchor) => {
+        if (!el || !anchor || el === anchor) return;
+        const parent = anchor.parentNode;
+        if (!parent) return;
+        if (el.parentNode !== parent) parent.appendChild(el);
+        parent.insertBefore(el, anchor.nextSibling);
+    };
+
+    const moveAllOutriggersBeforePowerTrain = () => {
+        [rearRight, rearLeft, frontRight, frontLeft].forEach(moveBeforePowerTrain);
+        if (tireGroup.parentNode === powerTrain.parentNode) {
+            powerTrain.parentNode.insertBefore(tireGroup, powerTrain);
+        }
+        if (backTiresGroup && backTiresGroup.parentNode === powerTrain.parentNode) {
+            powerTrain.parentNode.insertBefore(backTiresGroup, powerTrain);
+        }
+    };
+
     if (isSide270Band) {
-        // ここだけ変更：右前（frontRight）をタイヤとパワートレインの間に移動
-        moveBeforePowerTrain(frontRight);
+        moveAllOutriggersBeforePowerTrain();
     } else if (isSide90Band) {
-        // 90°帯：左前（frontLeft）をタイヤとパワートレインの間に移動
-        moveBeforePowerTrain(frontLeft);
-    } else {
-        body.insertBefore(backOutrigger, powerTrain);
+        moveAllOutriggersBeforePowerTrain();
+    } else if (isFront0Band) {
+        // 0°帯：オレンジ（左）を最背面、緑（右）を車体・キャビンより手前へ
+        if (rearLeft)  body.insertBefore(rearLeft, body.firstChild);
+        if (frontLeft) body.insertBefore(frontLeft, rearLeft ? rearLeft.nextSibling : body.firstChild);
+
+        // ★ タイヤをパワートレインより上（#Cabin より下）へ移動
+        moveAfterEl(tireGroup, powerTrain);
+        if (backTiresGroup && backTiresGroup.parentNode === body) {
+            body.insertBefore(backTiresGroup, powerTrain);
+        }
+
+        const cabinEl = document.getElementById('Cabin') || powerTrain;
+        moveAfterEl(rearRight, cabinEl);
+        moveAfterEl(frontRight, rearRight || cabinEl);
+    } else if (isRear180Band) {
+        // 180°帯：緑（右）を最背面、オレンジ（左）を車体・キャビンより手前へ
+        if (rearRight)  body.insertBefore(rearRight, body.firstChild);
+        if (frontRight) body.insertBefore(frontRight, rearRight ? rearRight.nextSibling : body.firstChild);
+
+        // ★ タイヤをパワートレインより上（#Cabin より下）へ移動
+        moveAfterEl(tireGroup, powerTrain);
+        if (backTiresGroup && backTiresGroup.parentNode === body) {
+            body.insertBefore(backTiresGroup, powerTrain);
+        }
+
+        const cabinEl = document.getElementById('Cabin') || powerTrain;
+        moveAfterEl(rearLeft, cabinEl);
+        moveAfterEl(frontLeft, rearLeft || cabinEl);
+    }else {
+        body.insertBefore(rearRight, powerTrain);
         body.insertBefore(tireGroup, powerTrain);
         if (backTiresGroup && backTiresGroup.parentNode === body) {
             body.insertBefore(backTiresGroup, powerTrain);
         }
-        body.insertBefore(frontOutrigger, powerTrain);
+        body.insertBefore(frontRight, powerTrain);
     }
 }
 
@@ -4431,6 +4945,10 @@ function updateEngineRoom(zone = getEngineRoomZone(cabinAngle)) {
     engineEl.setAttribute('y', String(posY));
     engineEl.setAttribute('width', String(widthVal));
     engineEl.setAttribute('height', String(heightVal));
+    engineEl.setAttribute('fill', CRANE_COLORS.primary);
+    engineEl.setAttribute('fill-opacity', String(CRANE_COLORS.opacity));
+    engineEl.setAttribute('stroke', CRANE_COLORS.stroke);
+    engineEl.setAttribute('stroke-opacity', '1');
 
     engineEl.dataset.cabinZone = currentZone;
 
@@ -4471,27 +4989,18 @@ function debugFixedOutrigger() {
 
   const r = document.getElementById('fixed-outrigger-item').getBoundingClientRect();
 const topEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-console.log('topEl:', topEl, 'isInsideItem:', document.getElementById('fixed-outrigger-item').contains(topEl));
+
 
 const g = document.getElementById('fixed-outrigger-item');
 const rects = g ? Array.from(g.querySelectorAll('rect')) : [];
 const firstRect = rects[0] ?? null;
 const lastRect = rects[rects.length - 1] ?? null;
 
-console.log({
-  hasGroup: Boolean(g),
-  rectCount: rects.length,
-  gStyle: g
-    ? `${getComputedStyle(g).display} / ${getComputedStyle(g).visibility} / ${getComputedStyle(g).opacity}`
-    : 'missing',
-  firstRectFill: firstRect ? firstRect.getAttribute('fill') : null,
-  lastRectFill: lastRect ? lastRect.getAttribute('fill') : null,
-  lastRectOpacity: lastRect ? getComputedStyle(lastRect).opacity : null
-});
+
 
 setTimeout(() => {
   const g = document.getElementById('fixed-outrigger-item');
-  console.log('after 2s:', { exists: !!g, parentId: g?.parentElement?.id, viewBox: document.getElementById('crane-chart')?.getAttribute('viewBox') });
+ 
 }, 2000);
 }
 
@@ -4589,13 +5098,20 @@ function getTurnBand(angleDeg) {
     const isSide90Band  = normAngle >= 45  && normAngle <= 135;
     const isSide270Band = normAngle >= 225 && normAngle <= 315;
     const isReversed    = normAngle >= 135 && normAngle <= 225;
-    return { normAngle, isSide90Band, isSide270Band, isReversed };
+    const isFront0Band  = normAngle < 45 || normAngle > 315;
+    const isRear180Band = normAngle > 135 && normAngle < 225;
+    return { normAngle, isSide90Band, isSide270Band, isReversed, isFront0Band, isRear180Band };
 }
 
 function drawFixedOutrigger(options = {}) {
     const svg = document.getElementById('crane-chart');
     const angleDeg = options.angleDeg ?? options.degree ?? cabinAngle;
-    const { isSide90Band, isSide270Band, isReversed } = getTurnBand(angleDeg);
+    const { isSide90Band, isSide270Band, isReversed, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
+const isFrontRearBand = isFront0Band || isRear180Band;
+
+if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
+    return { backContainer, frontContainer };
+}
 
     const backContainer  = document.getElementById('outriggers-rear-right');
     const frontContainer = document.getElementById('outriggers-front-right');
@@ -4606,10 +5122,6 @@ function drawFixedOutrigger(options = {}) {
     backContainer.innerHTML = '';
     frontContainer.innerHTML = '';
 
-
-    if (!isSide90Band && !isSide270Band) {
-        return { backContainer, frontContainer };
-    }
 
     const svgNs = 'http://www.w3.org/2000/svg';
     const sheet = options.sheetData ?? DDData;
@@ -4652,7 +5164,11 @@ function drawFixedOutrigger(options = {}) {
             sideKey,
             dirSign
         };
-        const cx = getOutriggerCenterXBySide(side, sideOptions);
+
+       let cx = getOutriggerCenterXBySide(side, sideOptions);
+        if (isFrontRearBand) {
+            cx = getFrontRearOutriggerX(sideKey, isRear180Band, div);
+        }
         if (cx === null) return;
 
         const group = document.createElementNS(svgNs, 'g');
@@ -4666,23 +5182,24 @@ function drawFixedOutrigger(options = {}) {
         // ★ 1. 車体側面〜アウトリガー中心を結ぶビーム（張り出し梁）
 
       
-        const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
-        const beamX = Math.min(rootX, cx);
-        const beamW = Math.max(0.2, Math.abs(cx - rootX));
-        const beamH = Math.max(1.2, (lengths[1] || 0.8));
-        const beamY = startY + lengths[2] - beamH / 2;
+        if (!isFrontRearBand) {
+            const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
+            const beamX = Math.min(rootX, cx);
+            const beamW = Math.max(0.2, Math.abs(cx - rootX));
+            const beamH = Math.max(1.2, (lengths[1] || 0.8));
+            const beamY = startY + lengths[2] - beamH / 2;
 
-        const beamEl = document.createElementNS(svgNs, 'rect');
-        beamEl.setAttribute('class', 'outrigger-beam');
-        beamEl.setAttribute('x', String(beamX));
-        beamEl.setAttribute('y', String(beamY));
-        beamEl.setAttribute('width', String(beamW));
-        beamEl.setAttribute('height', String(beamH));
-        beamEl.setAttribute('rx', '0.3');
-        beamEl.setAttribute('fill', '#f39c12');
-        beamEl.setAttribute('stroke-width', '0');
-        group.appendChild(beamEl);
-
+            const beamEl = document.createElementNS(svgNs, 'rect');
+            beamEl.setAttribute('class', 'outrigger-beam');
+            beamEl.setAttribute('x', String(beamX));
+            beamEl.setAttribute('y', String(beamY));
+            beamEl.setAttribute('width', String(beamW));
+            beamEl.setAttribute('height', String(beamH));
+            beamEl.setAttribute('rx', '0.3');
+            beamEl.setAttribute('fill', '#f39c12');
+            beamEl.setAttribute('stroke-width', '0');
+            group.appendChild(beamEl);
+        }
         // 2. 既存のアウトリガー本体矩形群
         let y = startY;
         lengths.forEach((h, i) => {
@@ -4739,7 +5256,12 @@ group.appendChild(padEl);
 function drawLeftOutrigger(options = {}) {
     const svg = document.getElementById('crane-chart');
     const angleDeg = options.angleDeg ?? options.degree ?? cabinAngle;
-    const { isSide90Band, isSide270Band, isReversed } = getTurnBand(angleDeg);
+    const { isSide90Band, isSide270Band, isReversed, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
+const isFrontRearBand = isFront0Band || isRear180Band;
+
+if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
+    return { backContainer, frontContainer };
+}
 
     const backContainer  = document.getElementById('outriggers-rear-left');
     const frontContainer = document.getElementById('outriggers-front-left');
@@ -4748,10 +5270,7 @@ function drawLeftOutrigger(options = {}) {
     backContainer.innerHTML = '';
     frontContainer.innerHTML = '';
 
-    // 緑（右）と反対：270°帯で正面側、90°帯で背面側（必要なら条件を反転）
-    if (!isSide90Band && !isSide270Band) {
-        return { backContainer, frontContainer };
-    }
+
 
     const svgNs = 'http://www.w3.org/2000/svg';
     const sheet = options.sheetData ?? DDData;
@@ -4791,13 +5310,19 @@ function drawLeftOutrigger(options = {}) {
         const sideKey = sideKeyMap[side];
 
         // getOutriggerCenterXBySide は 90°=+ / 270°=- 前提なので、反対符号で算出
-        const baseCx = getOutriggerCenterXBySide(side, {
-            ...options,
-            angleDeg: isSide90Band ? 270 : 90,
-            sideKey
-        });
-        if (baseCx === null) return;
-        const cx = dirSign * Math.abs(baseCx);
+        let cx;
+        if (isFrontRearBand) {
+            cx = getFrontRearOutriggerX(sideKey, isRear180Band, div);
+        } else {
+            const baseCx = getOutriggerCenterXBySide(side, {
+                ...options,
+                angleDeg: isSide90Band ? 270 : 90,
+                sideKey
+            });
+            if (baseCx === null) return;
+            cx = dirSign * Math.abs(baseCx);
+        }
+        if (cx === null) return;
 
         const group = document.createElementNS(svgNs, 'g');
         group.setAttribute('id', `fixed-outrigger-left-${side}`);
@@ -4807,22 +5332,24 @@ function drawLeftOutrigger(options = {}) {
             group.setAttribute('opacity', String(bandOpacity));
         }
 
-        const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
-        const beamX = Math.min(rootX, cx);
-        const beamW = Math.max(0.2, Math.abs(cx - rootX));
-        const beamH = Math.max(1.2, (lengths[1] || 0.8));
-        const beamY = startY + lengths[2] - beamH / 2;
+       if (!isFrontRearBand) {
+            const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
+            const beamX = Math.min(rootX, cx);
+            const beamW = Math.max(0.2, Math.abs(cx - rootX));
+            const beamH = Math.max(1.2, (lengths[1] || 0.8));
+            const beamY = startY + lengths[2] - beamH / 2;
 
-        const beamEl = document.createElementNS(svgNs, 'rect');
-        beamEl.setAttribute('class', 'outrigger-beam');
-        beamEl.setAttribute('x', String(beamX));
-        beamEl.setAttribute('y', String(beamY));
-        beamEl.setAttribute('width', String(beamW));
-        beamEl.setAttribute('height', String(beamH));
-        beamEl.setAttribute('rx', '0.3');
-        beamEl.setAttribute('fill', '#f39c12');
-        beamEl.setAttribute('stroke-width', '0');
-        group.appendChild(beamEl);
+            const beamEl = document.createElementNS(svgNs, 'rect');
+            beamEl.setAttribute('class', 'outrigger-beam');
+            beamEl.setAttribute('x', String(beamX));
+            beamEl.setAttribute('y', String(beamY));
+            beamEl.setAttribute('width', String(beamW));
+            beamEl.setAttribute('height', String(beamH));
+            beamEl.setAttribute('rx', '0.3');
+            beamEl.setAttribute('fill', '#f39c12');
+            beamEl.setAttribute('stroke-width', '0');
+            group.appendChild(beamEl);
+        }
 
         let y = startY;
         lengths.forEach((h, i) => {
@@ -4882,16 +5409,27 @@ if (document.readyState === "loading") {
 
 function runOutriggerDebug() {
     const item = document.getElementById("fixed-outrigger-item"); if (!item) return;
-    if (typeof drawFixedOutrigger === 'function') {
-        drawFixedOutrigger({
-    sheetData: DDData,
-    scaleDivisor: 100,
-    frontKey: 'fr',
-    rearKey:  'rr'
-  });
-    } else {
+    if (typeof drawFixedOutrigger === "function") {
+    drawFixedOutrigger({
+        sheetData: DDData,
+        scaleDivisor: 100,
+        frontKey: 'fr',
+        rearKey: 'rr',
+        colorSide: 'green'
+    });
+} else {
         console.warn('[OUTRIGGER_DEBUG] drawFixedOutrigger が未定義です');
     }
+
+    if (typeof drawLeftOutrigger === "function") {
+    drawLeftOutrigger({
+        sheetData: DDData,
+        scaleDivisor: 100,
+        frontKey: 'fl',
+        rearKey: 'rl',
+        colorSide: 'orange'
+    });
+}
     debugFixedOutrigger();
 }
 
@@ -4902,16 +5440,158 @@ if (document.readyState === 'loading') {
 }
 
 function getOutriggerBandOpacity(side, angleDeg, options = {}) {
-    const { isSide90Band, isSide270Band } = getTurnBand(angleDeg);
-    const frontOpacity90 = Number.isFinite(options.frontOpacity90) ? options.frontOpacity90 : 0.72;
-    const rearOpacity270 = Number.isFinite(options.rearOpacity270) ? options.rearOpacity270 : 0.72;
+    const { isSide90Band, isSide270Band, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
+    const backOpacity = Number.isFinite(options.frontOpacity90) ? options.frontOpacity90 : 0.72;
     const defaultOpacity = Number.isFinite(options.defaultOpacity) ? options.defaultOpacity : 1;
 
-    if (isSide90Band) {
-        return side === 'front' ? frontOpacity90 : 1;
-    }
+    // 270°帯：後ろ側（rear）を薄くする
     if (isSide270Band) {
-        return side === 'rear' ? rearOpacity270 : 1;
+        return side === 'rear' ? backOpacity : 1;
     }
-    return defaultOpacity;
+
+    // 90°帯：前側（front）を薄くする
+    if (isSide90Band) {
+        return side === 'front' ? backOpacity : 1;
+    }
+
+    // 0°帯・180°帯（必要応じて既存の左右/前後基準を維持）
+    if (isFront0Band) {
+        return options.colorSide === 'orange' ? backOpacity : 1;
+    }
+    if (isRear180Band) {
+        return options.colorSide === 'green' ? backOpacity : 1;
+    }
+
+    return side === 'front' ? backOpacity : defaultOpacity;
 }
+
+function updateEngineRoomSide90(angleDeg = cabinAngle) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const bodyEl = document.getElementById('body');
+    const ptEl = document.getElementById('power-train-rear');
+    if (!bodyEl || !ptEl) return;
+
+    let sideEngineEl = document.getElementById('engine-room-side');
+    if (!sideEngineEl) {
+        sideEngineEl = document.createElementNS(svgNS, 'rect');
+        sideEngineEl.setAttribute('id', 'engine-room-side');
+        sideEngineEl.setAttribute('fill', CRANE_COLORS.primary);
+        sideEngineEl.setAttribute('fill-opacity', String(CRANE_COLORS.opacity));
+        sideEngineEl.setAttribute('stroke', CRANE_COLORS.stroke);
+        sideEngineEl.setAttribute('stroke-opacity', '1');
+        sideEngineEl.setAttribute('stroke-width', '0.4');
+    }
+
+    
+    // 常に #Cabin を含む #body 内の最前面（末尾）に配置
+    bodyEl.appendChild(sideEngineEl);
+
+    const { isSide90Band } = getTurnBand(angleDeg);
+    const widthK8 = Number(rawEngineRoomSideWidth);
+    if (!isSide90Band || !Number.isFinite(widthK8) || widthK8 <= 0) {
+        sideEngineEl.style.display = 'none';
+        return;
+    }
+
+    const widthVal = widthK8 / 100; // 描画情報 K8（他と同じ /100 スケール）
+    const heightVal = Number.isFinite(Number(rawHeight)) ? Number(rawHeight) / 100 : 19.7;
+    const ptX = parseFloat(ptEl.getAttribute('x')) || 0;
+    const ptW = parseFloat(ptEl.getAttribute('width')) || 0;
+    const ptY = parseFloat(ptEl.getAttribute('y')) || 0;
+
+    // 仮配置：パワートレイン上端基準・中央寄せ（必要に応じて調整）
+    const posX = ptX + (ptW - widthVal) / 2;
+    const posY = ptY - heightVal;
+
+    sideEngineEl.style.display = '';
+    sideEngineEl.setAttribute('x', String(posX));
+    sideEngineEl.setAttribute('y', String(posY));
+    sideEngineEl.setAttribute('width', String(widthVal));
+    sideEngineEl.setAttribute('height', String(heightVal));
+
+
+}
+
+
+
+
+// 0°/180°帯の X 座標（mm -> 描画スケール変換、0基準）
+function getFrontRearOutriggerX(sideKey, isRear180Band, scaleDivisor = 100) {
+    const mmMap = {
+        fl: Number(BaseData?.[2]?.[3]) || 2208, // D3
+        rl: Number(BaseData?.[3]?.[3]) || 2676, // D4
+        fr: Number(BaseData?.[4]?.[3]) || 2400, // D5
+        rr: Number(BaseData?.[5]?.[3]) || 2484  // D6
+    };
+    const rawMm = mmMap[sideKey] ?? 0;
+
+    // 前側（fl / fr）を +（右）、後側（rl / rr）を -（左）にする
+    const isRear = (sideKey === 'rl' || sideKey === 'rr');
+    const sign = isRear ? -1 : 1;
+    const flip = isRear180Band ? -1 : 1;
+
+    return sign * flip * (rawMm / scaleDivisor);
+}
+
+// 0°/180°帯の遠近感（奥側を薄くする）
+function getFrontRearOpacity(isFrontSide, isRear180Band, options = {}) {
+    const backOpacity = Number.isFinite(options.frontOpacity90) ? options.frontOpacity90 : 0.72;
+    if (isRear180Band) {
+        return isFrontSide ? backOpacity : 1; // 180°帯: 左(オレンジ)が手前、右(緑)が奥
+    }
+    return isFrontSide ? backOpacity : 1; // 0°帯: 右(緑)が手前、左(オレンジ)が奥（drawFixedOutrigger側で反転）
+}
+
+function getSideViewSpec(angleDeg) {
+    const band = getTurnBand(angleDeg);
+    if (band.isSide270Band) {
+        return {
+            view: 'left',
+            frontColorSide: 'orange', // fl, rl が手前
+            backColorSide: 'green',    // fr, rr が奥
+            flipX: -1
+        };
+    }
+    // 既定（90°および0°/180°帯の右側面基準）
+    return {
+        view: 'right',
+        frontColorSide: 'green',   // fr, rr が手前
+        backColorSide: 'orange',   // fl, rl が奥
+        flipX: 1
+    };
+}
+
+function closeHookDialog() {
+    const hookDialog = document.getElementById('hook-setting-dialog');
+    if (!hookDialog) return;
+    if (typeof hookDialog.close === 'function' && hookDialog.open) {
+        hookDialog.close();
+    }
+    hookDialog.removeAttribute('open');
+}
+
+function closeBoomDialog() {
+    const dialog = document.getElementById('boom-angle-dialog');
+    const pinBtn = document.getElementById('pin-boom-angle-dialog');
+    isBoomDialogPinned = false;
+    if (pinBtn) pinBtn.classList.remove('pinned');
+    syncSharedPinButtons();
+    closeHookDialog();
+    if (dialog?.open) dialog.close();
+    enableScroll();
+}
+
+function setBoomDialogPinned(pinned) {
+    if (typeof pinned === 'boolean') {
+        isBoomDialogPinned = pinned;
+    }
+    syncSharedPinButtons();
+
+    const boomHeader = document.getElementById('boom-angle-dialog-header');
+    const hookHeader = document.getElementById('hook-setting-dialog-header');
+    if (boomHeader) boomHeader.style.cursor = isBoomDialogPinned ? 'default' : 'move';
+    if (hookHeader) hookHeader.style.cursor = isBoomDialogPinned ? 'default' : 'move';
+}
+
+
+
