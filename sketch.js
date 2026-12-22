@@ -221,6 +221,8 @@ let wirePartsOptions = [4];   // 製品情報 B34 から取得する掛け数候
 let hookMasterList = [];      // 製品情報 S〜U列 から取得するフック一覧
 let selectedHookIndex = 0;    // 現在選択中のフックインデックス
 
+let wireCalcData = [];
+
 // 製品情報 B34（0-indexed: row 33, col 1）から掛け数候補を取得（例: "4,8" -> [4, 8]）
 function loadWirePartsFromBaseData(sheetData) {
     const raw = sheetData?.[33]?.[1];
@@ -497,6 +499,7 @@ document.addEventListener('DOMContentLoaded', () => {
             wireParts = Number(partsSelect.value) || 1;
             savedWireParts = wireParts;
             syncBoomHookButton();
+            if (typeof MaxWeit === 'function') MaxWeit();
         });
     }
 
@@ -536,6 +539,7 @@ triggerBtn?.addEventListener('click', (e) => {
                 hookWeightKg = hookMasterList[selectedHookIndex].weightKg;
             }
             syncBoomHookButton();
+            if (typeof MaxWeit === 'function') MaxWeit();
         });
     }
 
@@ -1173,6 +1177,7 @@ try {
    loadWirePartsFromBaseData(BaseData); // ★ B34から掛け数を読み込み
    loadHooksFromBaseData(BaseData);     // ★ S〜U列からフックを読み込み
    syncBoomHookButton();
+   wireCalcData = Array.isArray(data["ワイヤー計算"]) ? data["ワイヤー計算"] : [];
    DDData = data["描画情報"];
    
    outriggerInnerMode = resolveOutriggerInnerMode(BaseData);
@@ -1892,6 +1897,7 @@ if(lengthSlider){
         initArcSlider();
         jibInitArcSlider();
         renderJibHookButtons();
+       updateGroundAndLiftDisplay();
        
     };
 }
@@ -2147,6 +2153,7 @@ function MaxWeit(judgeVal) {
         MaxWeight.textContent = weight;
     }
     reRodeMaxWeit = 0;
+    MaxWeight.textContent = applyRatingCaps(weight);
 }
 
 function getActiveOutriggerWidthMeters() {
@@ -5595,3 +5602,241 @@ function setBoomDialogPinned(pinned) {
 
 
 
+
+const STANDARD_GRAVITY = 9.80665;
+
+function parseHookCapacityTon(hook) {
+    if (!hook) return Infinity;
+    const raw = String(hook.name ?? hook.rawLabel ?? '');
+    const match = raw.match(/(\d+(?:\.\d+)?)/);
+    if (!match) return Infinity;
+    const val = Number(match[1]);
+    return Number.isFinite(val) && val > 0 ? val : Infinity;
+}
+
+function convertWireStrengthToTon(value, unitRaw, parts) {
+    const num = Number(value);
+    const n = Math.max(1, Number(parts) || 1);
+    if (!Number.isFinite(num) || num <= 0) return Infinity;
+
+    const unit = String(unitRaw ?? '').trim().toLowerCase();
+    if (unit === 'kn') {
+        return (num * n) / STANDARD_GRAVITY;
+    }
+    if (unit === 'kg') {
+        return (num * n) / 1000;
+    }
+    return num * n; // 't' / 'ton' 想定
+}
+
+function getWireCalcBaseParts(widthM, boomLenM) {
+    if (!Array.isArray(wireCalcData) || wireCalcData.length < 3) return null;
+
+    const widthRow = wireCalcData[0] || [];
+    const boomRow  = wireCalcData[1] || [];
+    const partsRow = wireCalcData[2] || [];
+    const cols = Math.max(widthRow.length, boomRow.length, partsRow.length);
+
+    if (!Number.isFinite(widthM) || !Number.isFinite(boomLenM)) return null;
+
+    // 1. アウトリガー幅が一致（または最も近い）列を抽出
+    let matchedCols = [];
+    let bestWidthDiff = Infinity;
+    for (let c = 1; c < cols; c++) {
+        const w = Number(widthRow[c]);
+        if (!Number.isFinite(w)) continue;
+        const diff = Math.abs(w - widthM);
+        if (diff < bestWidthDiff - 1e-6) {
+            bestWidthDiff = diff;
+            matchedCols = [c];
+        } else if (Math.abs(diff - bestWidthDiff) <= 1e-6) {
+            matchedCols.push(c);
+        }
+    }
+    if (matchedCols.length === 0) return null;
+
+    // 2. ブーム長が現在値以上で最小（なければ最大）の列を選択
+    const boomCandidates = matchedCols
+        .map(c => ({ col: c, len: Number(boomRow[c]) }))
+        .filter(item => Number.isFinite(item.len));
+    if (boomCandidates.length === 0) return null;
+
+    const geList = boomCandidates.filter(item => item.len >= boomLenM - 1e-6).sort((a, b) => a.len - b.len);
+    const chosenLen = geList.length > 0
+        ? geList[0].len
+        : boomCandidates.sort((a, b) => b.len - a.len)[0].len;
+
+    const targetCol = boomCandidates.find(item => Math.abs(item.len - chosenLen) < 1e-6)?.col;
+    if (targetCol === undefined) return null;
+
+    const baseParts = Number(partsRow[targetCol]);
+    return Number.isFinite(baseParts) && baseParts > 0 ? baseParts : null;
+}
+
+function applyRatingCaps(rawWeight) {
+    let numeric = Number(rawWeight);
+    if (rawWeight === '' || rawWeight === null || rawWeight === undefined || !Number.isFinite(numeric)) {
+        updateGroundAndLiftDisplay();
+        return '';
+    }
+
+    const currentHook = getCurrentSelectedHook();
+    const isChildHook = Boolean(currentHook && currentHook.type === 'child');
+
+    // ジブなし、かつ「子フック以外」の時のみワイヤー計算シートの基準掛け数と比較
+    if (jibB === 0 && !isChildHook) {
+        const effectiveParts = getEffectiveWireParts();
+        const widthM = (WeightJadge === 1 || WeightJadge === 2)
+            ? (getFullOutriggerWidthMeters() ?? getActiveOutriggerWidthMeters())
+            : getActiveOutriggerWidthMeters();
+        const boomLenEl = document.getElementById('boom-length-slider');
+        const boomLenM = (Number(boomLenEl?.value) || 0) / 10;
+
+        const baseParts = getWireCalcBaseParts(widthM, boomLenM);
+        if (baseParts !== null && effectiveParts !== baseParts) {
+            const strengthVal = BaseData?.[23]?.[1]; // 製品情報 B24
+            const strengthUnit = BaseData?.[24]?.[1]; // 製品情報 B25
+            const wireCapTon = convertWireStrengthToTon(strengthVal, strengthUnit, effectiveParts);
+            numeric = Math.min(numeric, wireCapTon);
+        }
+    }
+
+    // フック種類の数値上限（例: 1.8t -> 1.8, 13t -> 13）
+    const hookCapTon = parseHookCapacityTon(currentHook);
+    numeric = Math.min(numeric, hookCapTon);
+
+    const formatted = Number(numeric.toFixed(3)).toString();
+    updateGroundAndLiftDisplay();
+    return formatted;
+}
+
+function getCurrentBoomLengthMeters() {
+    const boomLenEl = document.getElementById('boom-length-slider');
+    const raw = Number(boomLenEl?.value);
+    return Number.isFinite(raw) ? raw / 10 : 0;
+}
+
+function getCurrentJibLengthMeters() {
+    if (jibB !== 1) return 0;
+    const jibLenEl = document.getElementById('jib-length-slider');
+    const raw = Number(jibLenEl?.value) || 0;
+    const steps = (Array.isArray(JibSteps) ? JibSteps : []).map(Number).filter(Number.isFinite);
+    const maxStep = steps.length > 0 ? Math.max(...steps) : 0;
+    return (maxStep > 0 && raw <= maxStep * 1.05) ? raw : raw / 10;
+}
+
+function calculateGroundLiftMeters() {
+    const boomRad = (Number(BoomAngle) || 0) * Math.PI / 180;
+    const footpinHeightM = (Number(BaseData?.[2]?.[9]) || 0) / 1000;
+    const boomLenM = getCurrentBoomLengthMeters();
+
+    // ブームヘッド高さ（地面基準）
+    const headBottomOffsetM = (Number(BoomWidth) || 0) / 2000;
+    let liftM = footpinHeightM + boomLenM * Math.sin(boomRad) - headBottomOffsetM * Math.cos(boomRad);
+
+    // ジブあり時はジブ先端高さへ加算
+    if (jibB === 1) {
+        const jibAngleEl = document.getElementById('jib-slider');
+        const jibAngleDeg = Number(jibAngleEl?.value) || 0;
+        const jibLenM = getCurrentJibLengthMeters();
+        const combinedRad = ((Number(BoomAngle) || 0) - jibAngleDeg) * Math.PI / 180;
+        liftM += jibLenM * Math.sin(combinedRad);
+    }
+
+    return Math.max(0, liftM);
+}
+
+function calculateLiftDistanceMeters(groundLiftM) {
+    if (jibB === 1) {
+        return groundLiftM;
+    }
+
+    const mainWireLenM = Number(BaseData?.[25]?.[1]); // 製品情報 B26（主巻ワイヤー長さ: 例 133）
+    const boomLenM = getCurrentBoomLengthMeters();
+    const parts = Math.max(1, Number(getEffectiveWireParts()) || 1);
+
+    if (!Number.isFinite(mainWireLenM) || mainWireLenM <= 0) {
+        return groundLiftM;
+    }
+
+    return Math.max(0, (mainWireLenM - boomLenM) / parts);
+}
+
+function updateGroundAndLiftDisplay() {
+    const el = document.getElementById('lift-height-display');
+    if (!el) return;
+
+    const groundLift = calculateGroundLiftMeters();
+    const liftDistance = calculateLiftDistanceMeters(groundLift);
+
+    el.textContent = `${groundLift.toFixed(1)}(${liftDistance.toFixed(1)})`;
+}
+
+// 「ワイヤー計算」シートから、現在のフック・ジブ状態に合致する減算長（m）を取得
+function getHookDeductionLengthMeters() {
+    if (!Array.isArray(wireCalcData) || wireCalcData.length < 5) return 0;
+
+    // 1. アウトリガー幅とブーム長から対象列を特定
+    const widthM = (WeightJadge === 1 || WeightJadge === 2)
+        ? (getFullOutriggerWidthMeters() ?? getActiveOutriggerWidthMeters())
+        : getActiveOutriggerWidthMeters();
+    const boomLenM = getCurrentBoomLengthMeters();
+
+    const widthRow = wireCalcData[0] || [];
+    const boomRow  = wireCalcData[1] || [];
+    const cols = Math.max(widthRow.length, boomRow.length);
+
+    let targetCol = 1; // 見つからない場合のデフォルト（B列）
+    if (Number.isFinite(widthM) && Number.isFinite(boomLenM)) {
+        let matchedCols = [];
+        let bestWidthDiff = Infinity;
+        for (let c = 1; c < cols; c++) {
+            const w = Number(widthRow[c]);
+            if (!Number.isFinite(w)) continue;
+            const diff = Math.abs(w - widthM);
+            if (diff < bestWidthDiff - 1e-6) {
+                bestWidthDiff = diff;
+                matchedCols = [c];
+            } else if (Math.abs(diff - bestWidthDiff) <= 1e-6) {
+                matchedCols.push(c);
+            }
+        }
+        if (matchedCols.length > 0) {
+            const boomCandidates = matchedCols
+                .map(c => ({ col: c, len: Number(boomRow[c]) }))
+                .filter(item => Number.isFinite(item.len));
+            if (boomCandidates.length > 0) {
+                const geList = boomCandidates
+                    .filter(item => item.len >= boomLenM - 1e-6)
+                    .sort((a, b) => a.len - b.len);
+                const chosenLen = geList.length > 0
+                    ? geList[0].len
+                    : boomCandidates.sort((a, b) => b.len - a.len)[0].len;
+                const hit = boomCandidates.find(item => Math.abs(item.len - chosenLen) < 1e-6);
+                if (hit) targetCol = hit.col;
+            }
+        }
+    }
+
+    // 2. 照合する行ラベル（ジブ時は「ジブ」、通常時は選択フックの rawLabel）
+    const currentHook = getCurrentSelectedHook();
+    const targetLabel = (jibB === 1) ? 'ジブ' : String(currentHook?.rawLabel ?? '').trim();
+    if (!targetLabel) return 0;
+
+    // 3. 5行目（index 4）以降を走査し、一致した行の値を mm -> m で返す
+    const normalize = s => String(s ?? '').replace(/\s+/g, '');
+    const normTarget = normalize(targetLabel);
+
+    for (let r = 4; r < wireCalcData.length; r++) {
+        const rowLabel = normalize(wireCalcData[r]?.[0]);
+        if (!rowLabel) continue;
+        if (rowLabel === normTarget || (jibB === 1 && rowLabel.includes('ジブ'))) {
+            const mmVal = Number(wireCalcData[r]?.[targetCol]);
+            if (Number.isFinite(mmVal) && mmVal > 0) {
+                return mmVal / 1000; // mm -> m
+            }
+        }
+    }
+
+    return 0;
+}

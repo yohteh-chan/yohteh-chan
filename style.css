@@ -1971,3 +1971,7 @@ body.sidebar-open #toggle-sidebar-btn {
     min-width: 14px;
     text-align: left;
 }
+
+#lift-height-display {
+    white-space: nowrap;
+}
