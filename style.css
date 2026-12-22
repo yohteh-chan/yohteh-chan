@@ -1975,3 +1975,23 @@ body.sidebar-open #toggle-sidebar-btn {
 #lift-height-display {
     white-space: nowrap;
 }
+
+#hook .hook-wire {
+    stroke: #cfd6dd;
+    stroke-width: 0.45;
+    fill: none;
+}
+
+#hook .hook-block {
+    fill: #d80606;
+    stroke: #1a1e22;
+    stroke-width: 0.35;
+}
+
+#hook .hook-label {
+    fill: #ffffff;
+    font-size: 2.6;
+    font-weight: 700;
+    text-anchor: middle;
+    dominant-baseline: central;
+}

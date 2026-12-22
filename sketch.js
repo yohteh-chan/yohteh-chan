@@ -442,6 +442,8 @@ if (iconEl) {
     const hookLabel = currentHook ? `${tonLabel || currentHook.name}フック` : 'フック';
     subInfoEl.textContent = `${hookLabel} ${hookWeightKg}kg\u3000:\u3000${effectiveParts}本`;
 }
+const hookAnchor = getHookAnchorSpec();
+updateHookDrawing();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -539,6 +541,7 @@ triggerBtn?.addEventListener('click', (e) => {
                 hookWeightKg = hookMasterList[selectedHookIndex].weightKg;
             }
             syncBoomHookButton();
+            updateHookDrawing();
             if (typeof MaxWeit === 'function') MaxWeit();
         });
     }
@@ -722,6 +725,11 @@ function syncJibSheetsFromModelData(modelData) {
 
 // 現在のジブ長（m換算）と SL フラグから参照シート名（'J1' / 'J2' / 'J3'）を返す
 function resolveJibSheetName() {
+    const normalize = (s) => String(s ?? '').replace(/\s+/g, '');
+    const currentHook = typeof getCurrentSelectedHook === 'function'
+        ? getCurrentSelectedHook()
+        : null;
+
     const jibLenEl = document.getElementById('jib-length-slider');
     const rawVal = Number(jibLenEl?.value) || 0;
     const steps = (Array.isArray(JibSteps) ? JibSteps : [])
@@ -733,9 +741,9 @@ function resolveJibSheetName() {
     const maxStep = Math.max(...steps);
     const jibLenM = (maxStep > 0 && rawVal <= maxStep * 1.05) ? rawVal : rawVal / 10;
 
-    let stageIndex = 0; // 0 -> J1, 1 -> J2, 2 -> J3
+    let stageIndex = 0;
     if (SL === 1) {
-        const hitIdx = steps.findIndex(step => jibLenM <= step + 1e-6);
+        const hitIdx = steps.findIndex((step) => jibLenM <= step + 1e-6);
         stageIndex = hitIdx === -1 ? steps.length - 1 : hitIdx;
     } else {
         let bestIdx = 0;
@@ -750,17 +758,21 @@ function resolveJibSheetName() {
         stageIndex = bestIdx;
     }
 
-    const candidates = ['J1', 'J2', 'J3'];
-    const clampedIdx = Math.min(stageIndex, candidates.length - 1);
+    const candidates = [
+        currentHook?.rawLabel,
+        currentHook?.name,
+        currentHook?.type === 'parent' ? '親' : (currentHook?.type === 'child' ? '子' : ''),
+        'J1', 'J2', 'J3'
+    ].map(normalize).filter(Boolean);
 
-    // 機種によって J3 が無い場合のフォールバック（J3 -> J2 -> J1）
+    const clampedIdx = Math.min(stageIndex, Math.max(0, candidates.length - 1));
     for (let i = clampedIdx; i >= 0; i--) {
         const name = candidates[i];
         if (Array.isArray(jibSheetsData?.[name]) && jibSheetsData[name].length > 0) {
             return name;
         }
     }
-    return candidates[clampedIdx];
+    return 'J1';
 }
 
 // 全張り想定のアウトリガー幅（m）を取得
@@ -854,17 +866,20 @@ const targetWidth = isFrontOrRear
         candidateCols = candidateCols.filter(col => Math.abs(Number(boomLenRow[col]) - targetBoomLen) < 1e-6);
     }
 
-    // 3. ジブ角度：現在値「以上」で最小の列（例: 10° -> 25°）
-    const jibAngles = candidateCols
+    // 3. ジブ角度：現在値「以上」で最小の列（なければ candidateCols 内の最大値）
+    const angles = candidateCols
         .map(col => Number(jibAngleRow[col]))
         .filter(Number.isFinite);
-    if (jibAngles.length === 0) return '';
+    if (angles.length === 0) return '';
 
-    const geAngles = jibAngles.filter(v => v >= currentJibAngle - 1e-6).sort((a, b) => a - b);
-    if (geAngles.length === 0) return ''; // 最大ジブ角度を超えている場合は非表示
-    const targetJibAngle = geAngles[0];
+    const geAngles = angles
+        .filter(v => v >= currentJibAngle - 1e-6)
+        .sort((a, b) => a - b);
+    const targetJibAngle = geAngles.length > 0 ? geAngles[0] : Math.max(...angles);
 
-    const finalCols = candidateCols.filter(col => Math.abs(Number(jibAngleRow[col]) - targetJibAngle) < 1e-6);
+    const finalCols = candidateCols.filter(
+        col => Math.abs(Number(jibAngleRow[col]) - targetJibAngle) < 1e-6
+    );
     if (finalCols.length === 0) return '';
 
     // 4. ブーム角度（A列・4行目以降）：現在値「以下」で最大の行（例: 77° -> 75°）
@@ -1546,6 +1561,7 @@ updateOutriggerBtnLabels();
     jibAngle?.addEventListener('input', (e) => {
         if (jibAngleVal) jibAngleVal.textContent = Number(e.target.value).toFixed(0)+"°";
         lengthSlider?.dispatchEvent(new Event('input'));
+        updateHookDrawing();
         
     });
 
@@ -1627,12 +1643,16 @@ if (slider) {
         const pivotY = MaxHight - DHCdata[18] / 100;
         const tfStr = `translate(${-footpinX / 100}, ${FootpinTransY}) rotate(${-angle},0,${-BoomWidth / 200})`;
 
+        const hookAnchor = getHookAnchorSpec();
+updateHookDrawing(hookAnchor.x, hookAnchor.transform, hookAnchor.y);
+
         boom?.setAttribute('transform', tfStr);
         edge?.setAttribute('transform', tfStr);
         jib?.setAttribute('transform', tfStr);
         head?.setAttribute('transform', tfStr);
         jibHead?.setAttribute('transform', tfStr);
         TensionRod?.setAttribute('transform', tfStr);
+        updateHookDrawing();
 
         DHCT?.setAttribute('transform', `translate(${-footpinX / 100}, ${MaxHight - footpinY / 100}) rotate(${-angle},0,0)`);
         DHCF?.setAttribute('transform', `rotate(${-angle},${pivotX},${pivotY})`);
@@ -1803,13 +1823,25 @@ if(lengthSlider){
         boomEdges[BN]?.setAttribute('x1', length - boomEdgeLength);
         boomEdges[BN]?.setAttribute('x2', length);
 
+        const boomHeadDim = getBoomHeadDimensions();
+        const headStrokeW = boomHeadDim.widthM !== null
+            ? Math.max(0.5, boomHeadDim.widthM * 10) // チャート単位換算（1m = 10単位想定）
+            : 2.51;
+        const headSpanY = boomHeadDim.heightM !== null
+            ? Math.max(1, boomHeadDim.heightM * 10)
+            : 8.6936;
+
         setAttrs(headLine, {
             'x1': length,
             'x2': length,
-            'y1': -7.54 / 2,//仮
-            'y2': 8.6936 - 7.54 / 2,//仮
-            'stroke-width': 2.51//仮
+            'y1': -7.54 / 2,
+            'y2': headSpanY - 7.54 / 2,
+            'stroke-width': headStrokeW
         });
+
+        const hookAnchor = getHookAnchorSpec(length);
+        updateHookDrawing(hookAnchor.x, hookAnchor.transform, hookAnchor.y);
+
 
         let JAangle = toRad(jibAngle ? jibAngle.value : 0);
         let jibHeadLineDist = 2;//仮
@@ -1872,6 +1904,8 @@ if(lengthSlider){
             setLine(jibHeadLine, jibTipX, jibHeadTipX, HeadHalf, HeadHalf);
             setLine(TensionRodLine, BaseBoom1, jibHeadTipX, tensionY, tensionY);
         }
+
+        updateHookDrawing();
 
         if (lengthVal) lengthVal.textContent = Number(length / 10).toFixed(1) + "m";
 
@@ -2231,6 +2265,8 @@ const targetWidth = isFrontOrRear
     const jibAngleEl = document.getElementById('jib-slider');
     const currentJibAngle = Number(jibAngleEl?.value) || 0;
 
+    
+
     if (targetWidth === null || !Array.isArray(daRow)) return null;
 
     // 1. アウトリガー幅が一致する列を抽出
@@ -2255,19 +2291,25 @@ const targetWidth = isFrontOrRear
     const boomCols = widthCols.filter(col => Math.abs(Number(jibBoomRow[col]) - matchedBoomLen) < 1e-6);
     if (boomCols.length === 0) return null;
 
-    // 3. 現ジブ角度以下のうち、最大のジブ角度列を選ぶ
-    let bestCol = -1;
-    let bestAngle = -Infinity;
-    for (const col of boomCols) {
-        const ang = Number(jibAngleRow[col]);
-        if (Number.isFinite(ang) && ang <= currentJibAngle + 1e-6 && ang >= bestAngle) {
-            bestAngle = ang;
-            bestCol = col;
-        }
-    }
+    // 3. 現ジブ角度「以上」で最小のジブ角度列を選ぶ（なければ最大値）
+    const boomAngles = boomCols
+        .map(col => ({ col, ang: Number(jibAngleRow[col]) }))
+        .filter(item => Number.isFinite(item.ang));
+    if (boomAngles.length === 0) return null;
+
+    const geAngles = boomAngles
+        .filter(item => item.ang >= currentJibAngle - 1e-6)
+        .sort((a, b) => a.ang - b.ang);
+
+    const targetAngle = geAngles.length > 0
+        ? geAngles[0].ang
+        : Math.max(...boomAngles.map(item => item.ang));
+
+    const bestCol = boomAngles.find(item => Math.abs(item.ang - targetAngle) < 1e-6)?.col ?? -1;
     if (bestCol === -1) return null;
 
-    const rawDA = daRow[bestCol];
+
+   const rawDA = daRow?.[bestCol];
     const parsedDA = Number(rawDA);
     return (rawDA !== '' && rawDA !== null && rawDA !== undefined && Number.isFinite(parsedDA))
         ? parsedDA
@@ -5720,9 +5762,13 @@ function getCurrentJibLengthMeters() {
     if (jibB !== 1) return 0;
     const jibLenEl = document.getElementById('jib-length-slider');
     const raw = Number(jibLenEl?.value) || 0;
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+
+    // jib-length-val は raw / 10 で m 表示しているため、基本は /10 換算
     const steps = (Array.isArray(JibSteps) ? JibSteps : []).map(Number).filter(Number.isFinite);
     const maxStep = steps.length > 0 ? Math.max(...steps) : 0;
-    return (maxStep > 0 && raw <= maxStep * 1.05) ? raw : raw / 10;
+    if (maxStep > 0 && raw <= maxStep * 0.5) return raw;
+    return raw / 10;
 }
 
 function calculateGroundLiftMeters() {
@@ -5730,11 +5776,13 @@ function calculateGroundLiftMeters() {
     const footpinHeightM = (Number(BaseData?.[2]?.[9]) || 0) / 1000;
     const boomLenM = getCurrentBoomLengthMeters();
 
-    // ブームヘッド高さ（地面基準）
-    const headBottomOffsetM = (Number(BoomWidth) || 0) / 2000;
-    let liftM = footpinHeightM + boomLenM * Math.sin(boomRad) - headBottomOffsetM * Math.cos(boomRad);
+    const { heightM: headHeightM } = getBoomHeadDimensions();
+    // AI4（縦）が取れない場合のみ従来の BoomWidth/2000 にフォールバック
+    const headOffsetM = (headHeightM !== null ? headHeightM * 0.5 : (Number(BoomWidth) || 0) / 2000)
+        * Math.cos(boomRad);
 
-    // ジブあり時はジブ先端高さへ加算
+    let liftM = footpinHeightM + boomLenM * Math.sin(boomRad) - headOffsetM;
+
     if (jibB === 1) {
         const jibAngleEl = document.getElementById('jib-slider');
         const jibAngleDeg = Number(jibAngleEl?.value) || 0;
@@ -5742,6 +5790,14 @@ function calculateGroundLiftMeters() {
         const combinedRad = ((Number(BoomAngle) || 0) - jibAngleDeg) * Math.PI / 180;
         liftM += jibLenM * Math.sin(combinedRad);
     }
+
+   // ワイヤー計算シートの該当行（mm -> m）を減算
+    const hookDeductionM = getHookDeductionLengthMeters();
+    liftM -= hookDeductionM;
+
+    // ★ 画像（グリッド）基準に合わせる補正（例: 3.2 -> 3.0〜3.1 なら -0.15〜-0.2）
+    const GROUND_LIFT_OFFSET_M = -0.15;
+    liftM += GROUND_LIFT_OFFSET_M;
 
     return Math.max(0, liftM);
 }
@@ -5751,15 +5807,21 @@ function calculateLiftDistanceMeters(groundLiftM) {
         return groundLiftM;
     }
 
-    const mainWireLenM = Number(BaseData?.[25]?.[1]); // 製品情報 B26（主巻ワイヤー長さ: 例 133）
     const boomLenM = getCurrentBoomLengthMeters();
     const parts = Math.max(1, Number(getEffectiveWireParts()) || 1);
 
-    if (!Number.isFinite(mainWireLenM) || mainWireLenM <= 0) {
+    const singleWireLenM = Number(BaseData?.[34]?.[1]); // 製品情報 B35（1本掛け用ワイヤー長さ）
+    const mainWireLenM   = Number(BaseData?.[25]?.[1]); // 製品情報 B26（主巻ワイヤー長さ）
+
+    const wireLenM = (parts === 1 && Number.isFinite(singleWireLenM) && singleWireLenM > 0)
+        ? singleWireLenM
+        : mainWireLenM;
+
+    if (!Number.isFinite(wireLenM) || wireLenM <= 0) {
         return groundLiftM;
     }
 
-    return Math.max(0, (mainWireLenM - boomLenM) / parts);
+    return Math.max(0, (wireLenM - boomLenM) / parts);
 }
 
 function updateGroundAndLiftDisplay() {
@@ -5767,76 +5829,368 @@ function updateGroundAndLiftDisplay() {
     if (!el) return;
 
     const groundLift = calculateGroundLiftMeters();
-    const liftDistance = calculateLiftDistanceMeters(groundLift);
+    const currentHook = typeof getCurrentSelectedHook === 'function' ? getCurrentSelectedHook() : null;
+    const isChildHook = Boolean(currentHook && currentHook.type === 'child');
 
+    if (jibB === 1 || isChildHook) {
+        el.textContent = `${groundLift.toFixed(1)}`;
+        return;
+    }
+
+    const liftDistance = calculateLiftDistanceMeters(groundLift);
     el.textContent = `${groundLift.toFixed(1)}(${liftDistance.toFixed(1)})`;
 }
 
-// 「ワイヤー計算」シートから、現在のフック・ジブ状態に合致する減算長（m）を取得
+// 「ワイヤー計算」シートの B列（index 1）から、フック・ジブの固定減算長（m）を取得
 function getHookDeductionLengthMeters() {
     if (!Array.isArray(wireCalcData) || wireCalcData.length < 5) return 0;
 
-    // 1. アウトリガー幅とブーム長から対象列を特定
-    const widthM = (WeightJadge === 1 || WeightJadge === 2)
-        ? (getFullOutriggerWidthMeters() ?? getActiveOutriggerWidthMeters())
-        : getActiveOutriggerWidthMeters();
-    const boomLenM = getCurrentBoomLengthMeters();
+    const normalize = s => String(s ?? '').replace(/\s+/g, '');
+    const currentHook = getCurrentSelectedHook();
 
-    const widthRow = wireCalcData[0] || [];
-    const boomRow  = wireCalcData[1] || [];
-    const cols = Math.max(widthRow.length, boomRow.length);
-
-    let targetCol = 1; // 見つからない場合のデフォルト（B列）
-    if (Number.isFinite(widthM) && Number.isFinite(boomLenM)) {
-        let matchedCols = [];
-        let bestWidthDiff = Infinity;
-        for (let c = 1; c < cols; c++) {
-            const w = Number(widthRow[c]);
-            if (!Number.isFinite(w)) continue;
-            const diff = Math.abs(w - widthM);
-            if (diff < bestWidthDiff - 1e-6) {
-                bestWidthDiff = diff;
-                matchedCols = [c];
-            } else if (Math.abs(diff - bestWidthDiff) <= 1e-6) {
-                matchedCols.push(c);
+    if (jibB === 1) {
+        for (let r = 4; r < wireCalcData.length; r++) {
+            const rowLabel = normalize(wireCalcData[r]?.[0]);
+            if (rowLabel === 'ジブ' || rowLabel.includes('ジブ')) {
+                const mmVal = Number(wireCalcData[r]?.[1]);
+                if (Number.isFinite(mmVal) && mmVal > 0) {
+                    return mmVal / 1000; // mm -> m
+                }
             }
         }
-        if (matchedCols.length > 0) {
-            const boomCandidates = matchedCols
-                .map(c => ({ col: c, len: Number(boomRow[c]) }))
-                .filter(item => Number.isFinite(item.len));
-            if (boomCandidates.length > 0) {
-                const geList = boomCandidates
-                    .filter(item => item.len >= boomLenM - 1e-6)
-                    .sort((a, b) => a.len - b.len);
-                const chosenLen = geList.length > 0
-                    ? geList[0].len
-                    : boomCandidates.sort((a, b) => b.len - a.len)[0].len;
-                const hit = boomCandidates.find(item => Math.abs(item.len - chosenLen) < 1e-6);
-                if (hit) targetCol = hit.col;
-            }
-        }
+        return 0;
     }
 
-    // 2. 照合する行ラベル（ジブ時は「ジブ」、通常時は選択フックの rawLabel）
-    const currentHook = getCurrentSelectedHook();
-    const targetLabel = (jibB === 1) ? 'ジブ' : String(currentHook?.rawLabel ?? '').trim();
-    if (!targetLabel) return 0;
+    const typeLabel = currentHook?.type === 'child'
+        ? '子'
+        : (currentHook?.type === 'parent' ? '親' : '');
 
-    // 3. 5行目（index 4）以降を走査し、一致した行の値を mm -> m で返す
-    const normalize = s => String(s ?? '').replace(/\s+/g, '');
-    const normTarget = normalize(targetLabel);
+    const candidates = [
+        currentHook?.rawLabel,
+        currentHook?.name,
+        typeLabel
+    ].map(normalize).filter(Boolean);
 
-    for (let r = 4; r < wireCalcData.length; r++) {
-        const rowLabel = normalize(wireCalcData[r]?.[0]);
-        if (!rowLabel) continue;
-        if (rowLabel === normTarget || (jibB === 1 && rowLabel.includes('ジブ'))) {
-            const mmVal = Number(wireCalcData[r]?.[targetCol]);
-            if (Number.isFinite(mmVal) && mmVal > 0) {
-                return mmVal / 1000; // mm -> m
+    if (candidates.length === 0) return 0;
+
+    for (const candidate of candidates) {
+        for (let r = 4; r < wireCalcData.length; r++) {
+            const rowLabel = normalize(wireCalcData[r]?.[0]);
+            if (rowLabel === candidate) {
+                const mmVal = Number(wireCalcData[r]?.[1]);
+                if (Number.isFinite(mmVal) && mmVal > 0) {
+                    return mmVal / 1000; // mm -> m
+                }
             }
         }
     }
 
     return 0;
 }
+
+
+
+// ジブ時は必ず「親フック」を返し、通常時はフックモーダルの選択内容を返す
+function getHookForCanvasDrawing() {
+    if (!Array.isArray(hookMasterList) || hookMasterList.length === 0) {
+        return null;
+    }
+    if (jibB === 1) {
+        return hookMasterList.find(h => h.type === 'parent') || hookMasterList[selectedHookIndex] || null;
+    }
+    return hookMasterList[selectedHookIndex] || null;
+}
+
+// 「ワイヤー計算」B列（mm）からチャート描画用の垂下長（1単位 = 0.1m -> mm / 100）を取得
+function getHookDropChartUnits(hook) {
+    const fallbackMm = hook?.type === 'child' ? 1351 : 1653;
+    if (!Array.isArray(wireCalcData) || wireCalcData.length < 5 || !hook) {
+        return fallbackMm / 100;
+    }
+
+    const normalize = s => String(s ?? '').replace(/\s+/g, '');
+    const typeLabel = hook.type === 'child' ? '子' : (hook.type === 'parent' ? '親' : '');
+    const candidates = [hook.rawLabel, hook.name, typeLabel].map(normalize).filter(Boolean);
+
+    for (const candidate of candidates) {
+        for (let r = 4; r < wireCalcData.length; r++) {
+            const label = normalize(wireCalcData[r]?.[0]);
+            if (label === candidate) {
+                const mmVal = Number(wireCalcData[r]?.[1]);
+                if (Number.isFinite(mmVal) && mmVal > 0) {
+                    return mmVal / 100;
+                }
+            }
+        }
+    }
+    return fallbackMm / 100;
+}
+
+function transformLocalToChart(lx, ly, tx, ty, rotDeg, cx, cy) {
+    const rad = (rotDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dx = lx - cx;
+    const dy = ly - cy;
+    const rx = dx * cos - dy * sin + cx;
+    const ry = dx * sin + dy * cos + cy;
+    return { x: rx + tx, y: ry + ty };
+}
+
+// 指定したSVG要素のローカル座標 (lx, ly) を #crane-chart 座標系へ変換
+function elementPointToChart(el, lx, ly) {
+    const chart = document.getElementById('crane-chart');
+    if (!el || !chart || typeof el.getCTM !== 'function' || typeof chart.getCTM !== 'function') {
+        return null;
+    }
+    const elCTM = el.getCTM();
+    const chartCTM = chart.getCTM();
+    if (!elCTM || !chartCTM) return null;
+
+    const m = chartCTM.inverse().multiply(elCTM);
+    return {
+        x: m.a * lx + m.c * ly + m.e,
+        y: m.b * lx + m.d * ly + m.f
+    };
+}
+
+// ブーム先端（親フック位置）のチャート座標を取得
+function getBoomTipAnchor(boomLengthVal = null, offsetXUnits = -1) {
+    const headLine = document.getElementById('head-line');
+    if (headLine) {
+        const x2 = parseFloat(headLine.getAttribute('x2'));
+        const y1 = parseFloat(headLine.getAttribute('y1'));
+        const y2 = parseFloat(headLine.getAttribute('y2'));
+
+        const candidatesY = [y1, y2].filter(Number.isFinite);
+        const anchorY = candidatesY.length > 0 ? Math.max(...candidatesY) : 0;
+        // 赤ヘッドの右端(+ strokeW * 0.5)ではなく中心(x2)を基準にする
+        const anchorX = (Number.isFinite(x2) ? x2 : 0) + offsetXUnits;
+
+        const pt = elementPointToChart(headLine, anchorX, anchorY);
+        if (pt) return pt;
+    }
+    return getHookAnchorSpec(boomLengthVal, { forceBoom: true });
+}
+
+// ジブ先端（子フック位置）のチャート座標を取得
+function getJibTipAnchor(boomLengthVal = null) {
+    const jibHeadLine = document.getElementById('jib-head-line');
+    if (jibHeadLine) {
+        const x2 = parseFloat(jibHeadLine.getAttribute('x2'));
+        const y2 = parseFloat(jibHeadLine.getAttribute('y2'));
+        if (Number.isFinite(x2) && Number.isFinite(y2)) {
+            const pt = elementPointToChart(jibHeadLine, x2, y2);
+            if (pt) return pt;
+        }
+    }
+    return getHookAnchorSpec(boomLengthVal, { forceBoom: false });
+}
+
+// フォールバック用アンカー算出
+function getHookAnchorSpec(boomLengthVal = null, opts = {}) {
+    const lengthSliderEl = document.getElementById('boom-length-slider');
+    const jibAngleEl = document.getElementById('jib-slider');
+    const jibLengthEl = document.getElementById('jib-length-slider');
+
+    const boomLen = Number.isFinite(Number(boomLengthVal))
+        ? Number(boomLengthVal)
+        : (Number(lengthSliderEl?.value) || 0);
+
+    const footpinXVal = Number(BaseData?.[1]?.[9]) || 0;
+    const footpinYVal = Number(BaseData?.[2]?.[9]) || 0;
+    const boomShiftVal = (Number(DDData?.[3]?.[2]) || 0) / 100;
+    const boomWidthVal = Number(BoomWidth) || 0;
+    const maxHightVal = Math.ceil((Number(BaseData?.[10]?.[1]) || 0) / 5000) * 50 + 10;
+
+    const tx = -footpinXVal / 100;
+    const ty = maxHightVal - (footpinYVal - boomShiftVal) / 100 + boomWidthVal / 100 / 2;
+    const rotDeg = -(Number(BoomAngle) || 0);
+    const cx = 0;
+    const cy = -boomWidthVal / 200;
+
+    const useJib = (jibB === 1) && !opts.forceBoom;
+    let localX = boomLen;
+    let localY = 0;
+
+    if (useJib) {
+        const boomVerticalLength = boomWidthVal / 1000 / 5;
+        const jibShift = boomVerticalLength * (Math.max(1, Number(BN) || 1) - 1) + 7.54 / 4;
+        const jibAngleRad = ((Number(jibAngleEl?.value) || 0) * Math.PI) / 180;
+        const jibLen = Number(jibLengthEl?.value) || 0;
+
+        localX = boomLen + jibLen * Math.cos(jibAngleRad);
+        localY = jibShift + jibLen * Math.sin(jibAngleRad);
+    }
+
+    const world = transformLocalToChart(localX, localY, tx, ty, rotDeg, cx, cy);
+    return { x: world.x, y: world.y, transform: '', isJib: useJib };
+}
+
+function getChartGroundY() {
+    const chart = document.getElementById('crane-chart');
+    const vb = chart?.viewBox?.baseVal;
+    if (vb && Number.isFinite(vb.height) && vb.height > 0) {
+        return vb.height - 10; // fetchCraneDataPreset の下端ラベル余白 10 に合わせる
+    }
+    const maxHightVal = Math.ceil((Number(BaseData?.[10]?.[1]) || 0) / 5000) * 50 + 10;
+    return maxHightVal - 10;
+}
+
+function buildHookSvgMarkup(tipX, tipY, hook, { isJibHook = false } = {}) {
+    if (!hook || !Number.isFinite(tipX) || !Number.isFinite(tipY)) return '';
+
+    const dims = getHookDimensionsFromWireCalc(hook, { isJibHook });
+    let wireLenUnits = Math.max(0.2, dims.overwindMm / 100); // D列: 過巻長さ -> チャート単位
+
+    // ★ 掛け数 > 4 の時はワイヤー長だけを括弧書きの値（m -> チャート単位 *10）に合わせる
+    const parts = typeof getEffectiveWireParts === 'function' ? getEffectiveWireParts() : 1;
+    if (!isJibHook && hook.type !== 'child' && parts > 4) {
+        const groundLift = calculateGroundLiftMeters();
+        const bracketLiftM = calculateLiftDistanceMeters(groundLift);
+        if (Number.isFinite(bracketLiftM) && bracketLiftM > 0) {
+            wireLenUnits = Math.max(0.2, bracketLiftM * 10);
+        }
+    }
+
+    const hookHeightUnits = Math.max(1.2, dims.heightMm / 100);   // C列: フック高さ -> チャート単位
+    const hookWidthUnits  = Math.max(1.0, dims.widthMm / 100);    // E列: フック幅 -> チャート単位
+
+    const wireEndY    = tipY + wireLenUnits;
+    const hookBottomY = wireEndY + hookHeightUnits;
+
+    const isChild = isJibHook || hook.type === 'child';
+    const halfW   = hookWidthUnits / 2;
+    const bodyH   = hookHeightUnits * 0.62;
+    const shankR  = Math.min(halfW * 0.65, hookHeightUnits * 0.22);
+
+    const blockMarkup = isChild
+        ? `
+            <rect class="hook-block"
+                  x="${tipX - halfW}" y="${wireEndY}"
+                  width="${hookWidthUnits}" height="${bodyH}" rx="0.4" />
+            <path class="hook-block" d="
+                M ${tipX} ${wireEndY + bodyH}
+                A ${shankR} ${shankR} 0 1 1 ${tipX - shankR} ${hookBottomY - shankR * 0.4}
+                L ${tipX - shankR * 0.45} ${hookBottomY - shankR * 0.4}
+                A ${shankR * 0.45} ${shankR * 0.45} 0 1 0 ${tipX} ${wireEndY + bodyH + shankR * 0.55} Z" />
+        `
+        : `
+            <path class="hook-block" d="
+                M ${tipX - halfW * 0.55} ${wireEndY}
+                L ${tipX + halfW * 0.55} ${wireEndY}
+                L ${tipX + halfW} ${wireEndY + bodyH * 0.35}
+                L ${tipX + halfW} ${wireEndY + bodyH * 0.78}
+                L ${tipX + halfW * 0.55} ${wireEndY + bodyH}
+                L ${tipX - halfW * 0.55} ${wireEndY + bodyH}
+                L ${tipX - halfW} ${wireEndY + bodyH * 0.78}
+                L ${tipX - halfW} ${wireEndY + bodyH * 0.35} Z" />
+            <path class="hook-block" d="
+                M ${tipX} ${wireEndY + bodyH}
+                A ${shankR} ${shankR} 0 1 1 ${tipX - shankR} ${hookBottomY - shankR * 0.45}
+                L ${tipX - shankR * 0.48} ${hookBottomY - shankR * 0.45}
+                A ${shankR * 0.48} ${shankR * 0.48} 0 1 0 ${tipX} ${wireEndY + bodyH + shankR * 0.52} Z" />
+        `;
+
+    return `
+        <line class="hook-wire" x1="${tipX}" y1="${tipY}" x2="${tipX}" y2="${wireEndY}" />
+        ${blockMarkup}
+    `;
+}
+
+
+// ブーム先端／ジブ先端にフックを描画（ジブ時は子フック＋親フックを両方描画）
+function updateHookDrawing() {
+    const hookGroup = document.getElementById('hook');
+    if (!hookGroup) return;
+
+    hookGroup.removeAttribute('transform');
+
+    const parentHook   = hookMasterList.find(h => h.type === 'parent') || hookMasterList[0] || null;
+    const childHook    = hookMasterList.find(h => h.type === 'child')  || null;
+    const selectedHook = hookMasterList[selectedHookIndex] || parentHook;
+
+    if (jibB === 1) {
+        const boomPt = getBoomTipAnchor();
+        const jibPt  = getJibTipAnchor();
+
+        const parentMarkup = parentHook
+            ? buildHookSvgMarkup(boomPt.x, boomPt.y, parentHook, { isJibHook: false })
+            : '';
+        const childMarkup = childHook
+            ? buildHookSvgMarkup(jibPt.x, jibPt.y, childHook, { isJibHook: true })
+            : '';
+
+        hookGroup.innerHTML = parentMarkup + childMarkup;
+        isJibAngleEnabled();
+        return;
+    }
+
+    if (!selectedHook) {
+        hookGroup.innerHTML = '';
+        return;
+    }
+
+    const boomPt = getBoomTipAnchor();
+    hookGroup.innerHTML = buildHookSvgMarkup(boomPt.x, boomPt.y, selectedHook, { isJibHook: false });
+}
+
+function getHookDimensionsFromWireCalc(hook, { isJibHook = false } = {}) {
+    const isChild = isJibHook || hook?.type === 'child';
+    const fallback = isChild
+        ? { heightMm: 545, overwindMm: 871, widthMm: 178 }
+        : { heightMm: 665, overwindMm: 686, widthMm: 295 };
+
+    if (!Array.isArray(wireCalcData) || wireCalcData.length < 5 || !hook) {
+        return fallback;
+    }
+
+    const normalize = s => String(s ?? '').replace(/\s+/g, '');
+    const candidates = isJibHook
+        ? ['ジブ', '子', hook.rawLabel, hook.name]
+        : [hook.name, hook.rawLabel, hook.type === 'child' ? '子' : '親'];
+    const normalizedCandidates = candidates.map(normalize).filter(Boolean);
+
+    let matchedRow = null;
+    for (const candidate of normalizedCandidates) {
+        for (let r = 4; r < wireCalcData.length; r++) {
+            const label = normalize(wireCalcData[r]?.[0]);
+            if (label === candidate) {
+                matchedRow = wireCalcData[r];
+                break;
+            }
+        }
+        if (matchedRow) break;
+    }
+
+    if (!matchedRow) return fallback;
+
+    const toPosMm = (colIdx, defVal) => {
+        const n = Number(matchedRow[colIdx]);
+        return Number.isFinite(n) && n > 0 ? n : defVal;
+    };
+
+    // B列は描画には使用しない
+    return {
+        heightMm:   toPosMm(2, fallback.heightMm),   // C列: フック高さ
+        overwindMm: toPosMm(3, fallback.overwindMm), // D列: 過巻長さ（ワイヤー部分）
+        widthMm:    toPosMm(4, fallback.widthMm)     // E列: フック幅
+    };
+}
+
+function getBoomHeadDimensions() {
+    const colAI = 34; // A=0 ... Z=25, AA=26 ... AI=34
+    const rawW = Number(DDData?.[2]?.[colAI]); // AI3: 横
+    const rawH = Number(DDData?.[3]?.[colAI]); // AI4: 縦
+
+    const widthM  = Number.isFinite(rawW) && rawW > 0 ? (rawW > 20 ? rawW / 1000 : rawW) : null;
+    const heightM = Number.isFinite(rawH) && rawH > 0 ? (rawH > 20 ? rawH / 1000 : rawH) : null;
+
+    return {
+        rawW: Number.isFinite(rawW) ? rawW : null,
+        rawH: Number.isFinite(rawH) ? rawH : null,
+        widthM,
+        heightM
+    };
+}
+
