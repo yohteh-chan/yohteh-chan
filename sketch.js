@@ -440,7 +440,8 @@ if (iconEl) {
 
     if (subInfoEl) {
     const hookLabel = currentHook ? `${tonLabel || currentHook.name}フック` : 'フック';
-    subInfoEl.textContent = `${hookLabel} ${hookWeightKg}kg\u3000:\u3000${effectiveParts}本`;
+    const weightLabel = hookWeightKg > 0 ? `${hookWeightKg}kg` : '';
+    subInfoEl.textContent = `${hookLabel} ${weightLabel}\u3000:\u3000${effectiveParts}本`;
 }
 const hookAnchor = getHookAnchorSpec();
 updateHookDrawing();
@@ -548,6 +549,161 @@ triggerBtn?.addEventListener('click', (e) => {
 
 
     syncBoomHookButton();
+});
+
+function openBoomAngleDialogTab(tabId) {
+  const dialog = document.getElementById("boom-angle-dialog");
+  if (!dialog) return;
+
+  const tabs = dialog.querySelectorAll(".dialog-tabs .tab-btn");
+  const contents = dialog.querySelectorAll(".dialog-body .tab-content");
+
+  tabs.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tabId);
+  });
+  contents.forEach((panel) => {
+    panel.classList.toggle("active", panel.id === tabId);
+  });
+
+  if (!dialog.open && !dialog.hasAttribute("open")) {
+    const x = Math.max(8, Math.round(window.innerWidth / 2 - 120));
+    const y = Math.max(8, Math.round(window.innerHeight / 3));
+    if (typeof setDialogPosition === "function") {
+      setDialogPosition(dialog, x, y);
+    } else {
+      dialog.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    if (typeof dialog.show === "function") {
+      dialog.show();
+    }
+    dialog.setAttribute("open", "");
+  }
+
+  if (typeof disableScroll === "function") disableScroll();
+  if (typeof bringToFront === "function") bringToFront(dialog);
+  bringToFront();
+}
+
+function openOutriggerDialogPage(pageNum) {
+  const dialog = document.getElementById("outrigger-dialog");
+  if (!dialog) return;
+
+  if (typeof initOutriggerPagedDialog === "function" && dialog.dataset.pagedInitialized !== "1") {
+    initOutriggerPagedDialog();
+  }
+
+  const targetPage = pageNum === 2 ? 2 : 1;
+  const page1 = dialog.querySelector("#outrigger-page-1");
+  const page2 = dialog.querySelector("#outrigger-page-2");
+  const pageTabs = dialog.querySelectorAll(".outrigger-page-tab-btn");
+
+  if (targetPage !== 1 && typeof clearOutriggerSelection === "function") {
+    clearOutriggerSelection();
+  }
+
+  pageTabs.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.page === String(targetPage));
+  });
+  page1?.classList.toggle("active", targetPage === 1);
+  page2?.classList.toggle("active", targetPage === 2);
+
+  if (targetPage === 2) {
+    if (typeof syncRotationOutriggerOverlay === "function") syncRotationOutriggerOverlay();
+    if (typeof syncCabinRotationUI === "function") syncCabinRotationUI();
+  } else if (typeof syncAllOutriggerVisuals === "function") {
+    syncAllOutriggerVisuals();
+  }
+
+  if (!dialog.open && !dialog.hasAttribute("open")) {
+    const x = Math.max(8, Math.round(window.innerWidth - 340));
+    const y = Math.max(8, 80);
+    if (typeof setDialogPosition === "function") {
+      setDialogPosition(dialog, x, y);
+    } else {
+      dialog.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    if (typeof dialog.show === "function") {
+      dialog.show();
+    }
+    dialog.setAttribute("open", "");
+  }
+
+  if (typeof bringToFront === "function") bringToFront(dialog);
+  bringToFront();
+}
+
+function openHookSettingDialog(triggerEl) {
+  const hookDialog = document.getElementById("hook-setting-dialog");
+  if (!hookDialog) return;
+
+  if (typeof syncBoomHookButton === "function") {
+    syncBoomHookButton();
+  }
+
+  if (!hookDialog.open && !hookDialog.hasAttribute("open")) {
+    const rect = triggerEl?.getBoundingClientRect?.();
+    const x = rect
+      ? Math.min(window.innerWidth - 260, Math.max(12, rect.left - 240))
+      : Math.max(12, window.innerWidth - 280);
+    const y = rect
+      ? Math.min(window.innerHeight - 220, Math.max(12, rect.top))
+      : 100;
+
+    if (typeof setDialogPosition === "function") {
+      setDialogPosition(hookDialog, x, y);
+    } else {
+      hookDialog.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    if (typeof hookDialog.show === "function") {
+      hookDialog.show();
+    }
+    hookDialog.setAttribute("open", "");
+  }
+
+  if (typeof bringToFront === "function") bringToFront(hookDialog);
+   bringToFront();
+}
+
+function bindSvgModalTriggers() {
+  const bindTrigger = (selector, handler) => {
+    document.querySelectorAll(selector).forEach((el) => {
+      if (el.dataset.modalTriggerBound === "1") return;
+      el.dataset.modalTriggerBound = "1";
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handler(el);
+      });
+    });
+  };
+
+  // ブーム -> ブーム設定タブ
+  bindTrigger("#boom, #boom-trigger", () => openBoomAngleDialogTab("tab-boom"));
+
+  // ジブ -> ジブ設定タブ
+  bindTrigger("#jib, #jibHead", () => openBoomAngleDialogTab("tab-jib"));
+
+  // キャビン -> 旋回角度タブ（2枚目）
+  bindTrigger("#Cabin", () => openOutriggerDialogPage(2));
+
+  // アウトリガー -> 張出設定タブ（1枚目）
+  bindTrigger(
+    "#outriggers-rear-left, #outriggers-rear-right, #outriggers-front-left, #outriggers-front-right",
+    () => openOutriggerDialogPage(1)
+  );
+
+  // フック -> フック設定モーダル
+  bindTrigger("#hook, #boom-hook-trigger", (el) => openHookSettingDialog(el));
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  bindSvgModalTriggers();
+
+  const ratingCloseBtn = document.getElementById("rating-limit-close-btn");
+  const ratingDialog = document.getElementById("rating-limit-dialog");
+  ratingCloseBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    ratingDialog?.close();
+  });
 });
 
 // メーカー別の規定色（ここを変えるだけで一括変更できます）
@@ -2187,7 +2343,18 @@ function MaxWeit(judgeVal) {
         MaxWeight.textContent = weight;
     }
     reRodeMaxWeit = 0;
-    MaxWeight.textContent = applyRatingCaps(weight);
+    const limited = getLimitedRatedLoad(weight);
+  if (MaxWeight) {
+    MaxWeight.textContent = limited.formattedText;
+    MaxWeight.style.display = limited.formattedText ? "" : "none";
+
+    // 「ton」単位も一緒に隠したい場合はこちらも有効化
+    const unitEl = MaxWeight.nextElementSibling;
+    if (unitEl && unitEl.classList.contains("info-unit")) {
+      unitEl.style.display = limited.formattedText ? "" : "none";
+    }
+  }
+  renderRatingLimitBadge();
 }
 
 function getActiveOutriggerWidthMeters() {
@@ -2739,10 +2906,22 @@ function setModalPinned(dialogEl, pinned) {
     }
 }
 
+function clampDialogPosition(dialogEl, x, y, margin = 8) {
+    const rect = dialogEl?.getBoundingClientRect?.();
+    const width = rect && rect.width > 0 ? rect.width : 240;
+    const height = rect && rect.height > 0 ? rect.height : 180;
+
+    const maxX = Math.max(margin, window.innerWidth - width - margin);
+    const maxY = Math.max(margin, window.innerHeight - height - margin);
+
+    const clampedX = Math.min(maxX, Math.max(margin, Number.isFinite(x) ? x : margin));
+    const clampedY = Math.min(maxY, Math.max(margin, Number.isFinite(y) ? y : margin));
+    return { x: clampedX, y: clampedY };
+}
+
 function setDialogPosition(dialogEl, x, y) {
     if (!dialogEl) return;
-    const nx = Number.isFinite(x) ? x : 0;
-    const ny = Number.isFinite(y) ? y : 0;
+    const { x: nx, y: ny } = clampDialogPosition(dialogEl, x, y);
     dialogEl.dataset.x = String(nx);
     dialogEl.dataset.y = String(ny);
     dialogEl.style.transform = `translate(${nx}px, ${ny}px)`;
@@ -2792,52 +2971,82 @@ function makeElementDraggable(dialogEl, headerEl) {
         if (typeof bringToFront === 'function') bringToFront(dialogEl);
     });
 
-    headerEl.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('button, .close-btn, .pin-btn, .tab-btn, select, input')) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
+headerEl.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button.close-btn, button.pin-btn, .close-btn, .pin-btn, select, input')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+    const clickedTab = e.target.closest('.tab-btn');
+    const pos = getDialogPosition(dialogEl);
+
+    isDragging = false; // ★最初はドラッグ確定しない
+    pointerMoved = false;
+    currentX = pos.x;
+    currentY = pos.y;
+    startX = e.clientX - currentX;
+    startY = e.clientY - currentY;
+
+    dialogEl._dragDownX = e.clientX;
+    dialogEl._dragDownY = e.clientY;
+    dialogEl._dragPointerId = e.pointerId;
+    dialogEl._clickedTab = clickedTab;
+
+    // タブ以外のヘッダーは即キャプチャしてOK、タブ上は移動してからキャプチャ
+    if (!clickedTab) {
         e.preventDefault();
         isDragging = true;
-        pointerMoved = false;
-
-        try {
-            headerEl.setPointerCapture(e.pointerId);
-        } catch (_) {}
-
-        const pos = getDialogPosition(dialogEl);
-        currentX = pos.x;
-        currentY = pos.y;
-        startX = e.clientX - currentX;
-        startY = e.clientY - currentY;
-
+        try { headerEl.setPointerCapture(e.pointerId); } catch (_) {}
         headerEl.style.cursor = 'grabbing';
-        if (typeof bringToFront === 'function') bringToFront(dialogEl);
-    });
+    }
+    if (typeof bringToFront === 'function') bringToFront(dialogEl);
+});
 
-    headerEl.addEventListener('pointermove', (e) => {
-        if (!isDragging) return;
-        const nextX = e.clientX - startX;
-        const nextY = e.clientY - startY;
-        if (Math.abs(nextX - currentX) > 3 || Math.abs(nextY - currentY) > 3) {
-            pointerMoved = true;
-            dialogEl.dataset.tabDrag = '1';
-        }
-        currentX = nextX;
-        currentY = nextY;
-        setDialogPosition(dialogEl, currentX, currentY);
-    });
+headerEl.addEventListener('pointermove', (e) => {
+    if (dialogEl._dragPointerId !== e.pointerId) return;
 
-    const stopDrag = (e) => {
-        if (!isDragging) return;
-        isDragging = false;
-        try {
-            headerEl.releasePointerCapture(e.pointerId);
-        } catch (_) {}
-        headerEl.style.cursor = isModalPinned(dialogEl) ? 'default' : 'move';
-        if (pointerMoved) {
-            setTimeout(() => { delete dialogEl.dataset.tabDrag; }, 0);
-        }
-    };
+    const movedDist = Math.hypot(
+        e.clientX - (dialogEl._dragDownX ?? e.clientX),
+        e.clientY - (dialogEl._dragDownY ?? e.clientY)
+    );
+
+    if (!isDragging) {
+        if (movedDist < 5) return; // ★5px未満はクリック扱い
+        isDragging = true;
+        pointerMoved = true;
+        dialogEl.dataset.tabDrag = '1';
+        headerEl.style.cursor = 'grabbing';
+        try { headerEl.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+
+    const nextX = e.clientX - startX;
+    const nextY = e.clientY - startY;
+    const clamped = clampDialogPosition(dialogEl, nextX, nextY);
+    currentX = clamped.x;
+    currentY = clamped.y;
+    setDialogPosition(dialogEl, currentX, currentY);
+});
+
+const stopDrag = (e) => {
+    if (dialogEl._dragPointerId !== e.pointerId) return;
+
+    const wasDragging = isDragging;
+    const wasMoved = pointerMoved;
+    const clickedTab = dialogEl._clickedTab;
+
+    isDragging = false;
+    pointerMoved = false;
+    dialogEl._dragPointerId = null;
+    dialogEl._clickedTab = null;
+
+    try { headerEl.releasePointerCapture(e.pointerId); } catch (_) {}
+    headerEl.style.cursor = isModalPinned(dialogEl) ? 'default' : 'move';
+
+    if (wasDragging && wasMoved) {
+        setTimeout(() => { delete dialogEl.dataset.tabDrag; }, 0);
+    } else if (clickedTab) {
+        // ドラッグせずに離した場合はタブを切り替え
+        clickedTab.click();
+    }
+};
 
     headerEl.addEventListener('pointerup', stopDrag);
     headerEl.addEventListener('pointercancel', stopDrag);
@@ -2861,121 +3070,93 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let activeBtn = null;
 
-    let posX = 0, posY = 0;
-    let highestZIndex = 1000;
 
+let highestZIndex = 1000;
     let tabDrag = false;
 
-
     tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
+        tab.addEventListener('click', () => {
+            if (dialog?.dataset.tabDrag === '1' || tabDrag) {
+                tabDrag = false;
+                delete dialog.dataset.tabDrag;
+                return;
+            }
 
-      if(tabDrag==true){
-        tabDrag=false;
-        return;
-      }
-      
-  
+            const targetId = tab.getAttribute('data-tab');
+            tabs.forEach(btn => btn.classList.remove('active'));
+            tab.classList.add('active');
 
-      const targetId = tab.getAttribute('data-tab');
-
-      // 全てのタブから active クラスを削除して、クリックされたタブだけに付与
-      tabs.forEach(btn => btn.classList.remove('active'));
-      tab.classList.add('active');
-
-      // 全てのコンテンツを非表示にし、対象のコンテンツのみ表示
-      contents.forEach(content => content.classList.remove('active'));
-      const targetContent = document.getElementById(targetId);
-      if (targetContent) {
-        targetContent.classList.add('active');
-      }
+            contents.forEach(content => content.classList.remove('active'));
+            const targetContent = document.getElementById(targetId);
+            if (targetContent) {
+                targetContent.classList.add('active');
+            }
+        });
     });
-  });
 
-
-
-function bringToFront(dialogEl) {
-    if (!dialogEl) return;
-    if (dialogEl.id === 'hook-setting-dialog') {
-        dialogEl.style.zIndex = '99999';
-        return;
+    function bringToFront(dialogEl) {
+        if (!dialogEl) return;
+        if (dialogEl.id === 'hook-setting-dialog') {
+            dialogEl.style.zIndex = '99999';
+            return;
+        }
+        highestZIndex++;
+        if (highestZIndex >= 99990) highestZIndex = 1000;
+        dialogEl.style.zIndex = String(highestZIndex);
     }
-    highestZIndex++;
-    // フックモーダル(99999)より後ろに収める
-    if (highestZIndex >= 99990) highestZIndex = 1000;
-    dialogEl.style.zIndex = String(highestZIndex);
-}
-    
 
-    // ★ピン留めボタンのイベント設定
+    // ダイアログを開く共通関数（setDialogPosition で初期位置も画面内に収める）
+    function openBoomDialog() {
+        if (dialog && !dialog.open && !dialog.hasAttribute('open')) {
+            const initX = window.innerWidth / 2 - 120;
+            const initY = window.innerHeight / 3;
+            setDialogPosition(dialog, initX, initY);
+            if (typeof dialog.show === 'function') {
+                dialog.show();
+            }
+            dialog.setAttribute('open', '');
+        }
+        disableScroll();
+        bringToFront(dialog);
+    }
+
+    if (boomGroup) boomGroup.addEventListener('click', openBoomDialog);
+    if (BoomTrigger) BoomTrigger.addEventListener('click', openBoomDialog);
+
+    if (closeBtn && dialog) {
+        closeBtn.addEventListener('click', () => {
+            setModalPinned(dialog, false);
+            setDialogPinned('boom-angle-dialog', false);
+            if (typeof enableScroll === 'function') enableScroll();
+            if (dialog.open && typeof dialog.close === 'function') {
+                dialog.close();
+            }
+            dialog.removeAttribute('open');
+        });
+    }
+
+        // ★ピン留めボタンのイベント設定
     if (pinBtn) {
         pinBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             isBoomDialogPinned = !isBoomDialogPinned;
             pinBtn.classList.toggle('pinned', isBoomDialogPinned);
-            syncSharedPinButtons();
         });
         
     }
-
-    // ダイアログを開く共通関数
-    function openBoomDialog() {
-        if (dialog && !dialog.open) {
-            posX = window.innerWidth / 2 - 120;
-            posY = window.innerHeight / 3;
-            dialog.style.transform = `translate(${posX}px, ${posY}px)`;
-            
-            dialog.show();
-        }
-        
-        disableScroll();
-        
-    }
-
     
     if (boomGroup) boomGroup.addEventListener('click', openBoomDialog);
     if (BoomTrigger) BoomTrigger.addEventListener('click', openBoomDialog);
 
     if (closeBtn && dialog) {
         closeBtn.addEventListener('click', () => {
-            isBoomDialogPinned = false;
-            if (pinBtn) pinBtn.classList.remove('pinned');
-            
+            setModalPinned(dialog, false);
+            setDialogPinned('boom-angle-dialog', false);
+            if (typeof enableScroll === 'function') enableScroll();
             dialog.close();
         });
     }
 
-
-    // ドラッグ処理
-    let isDragging = false, startX = 0, startY = 0;
-    if (dialogHeader && dialog) {
-        dialogHeader.addEventListener('mousedown', (e) => {
-            if (e.target === closeBtn || e.target === pinBtn) return;
-            isDragging = true;
-            startX = e.clientX - posX;
-            startY = e.clientY - posY;
-            document.body.style.userSelect = 'none';
-        });
-
-        window.addEventListener('mousemove', (e) => {
-            if (!isDragging) return;
-            posX = e.clientX - startX;
-            posY = e.clientY - startY;
-
-            if(startX>20||startY>20){
-                tabDrag=true;
-            }
-
-            dialog.style.transform = `translate(${posX}px, ${posY}px)`;
-        });
-
-        window.addEventListener('mouseup', () => {
-            if (isDragging) {
-                isDragging = false;
-                document.body.style.userSelect = '';
-            }
-        });
-    }
 
     // --- スライダー ＆ 目盛り生成制御 ---
     const lengthSlider = document.getElementById('boom-length-slider');
@@ -3242,12 +3423,13 @@ function openIndependentDialog(dialogEl, defaultX, defaultY) {
     }
 }
 
-function closeIndependentDialog(dialogEl, { resetPin = false } = {}) {
+function closeIndependentDialog(dialogEl, { resetPin = true } = {}) {
     if (!dialogEl) return;
     if (resetPin) {
         setModalPinned(dialogEl, false);
+        setDialogPinSync(dialogEl, false);
     }
-    if (typeof dialogEl.close === 'function' && dialogEl.open) {
+    if (typeof dialogEl.close === "function" && dialogEl.open) {
         dialogEl.close();
     }
     dialogEl.removeAttribute('open');
@@ -3281,7 +3463,14 @@ document.addEventListener('pointerdown', (e) => {
 
     if (isDialogOpen(outriggerDialogEl)) {
         const insideOutrigger = outriggerDialogEl.contains(e.target);
-        const onOutriggerTrigger = Boolean(e.target.closest('#power-train-rear'));
+        const onOutriggerTrigger = Boolean(
+  e.target.closest(
+    "#power-train-rear, #Cabin, #outriggers-rear-left, #outriggers-rear-right, #outriggers-front-left, #outriggers-front-right"
+  )
+);
+const onBoomOrJibTrigger = Boolean(
+  e.target.closest("#boom, #boom-trigger, #jib, #jibHead")
+);
         if (!isModalPinned(outriggerDialogEl) && !insideOutrigger && !onOutriggerTrigger) {
             if (typeof clearOutriggerSelection === 'function') clearOutriggerSelection();
             closeIndependentDialog(outriggerDialogEl);
@@ -3315,17 +3504,19 @@ document.addEventListener('pointerdown', (e) => {
 
             e.stopPropagation();
             outriggerDialog.setAttribute('open', '');
-            bringToFront(outriggerDialog); // 最前面化
+           
         });
     }
 
     // 閉じる処理
-    if (outriggerCloseBtn && outriggerDialog) {
-        outriggerCloseBtn.addEventListener('click', () => {
-            clearOutriggerSelection();
-            outriggerDialog.removeAttribute('open');
-        });
-    }
+  if (outriggerCloseBtn && outriggerDialog) {
+    outriggerCloseBtn.addEventListener('click', () => {
+        clearOutriggerSelection();
+        setModalPinned(outriggerDialog, false);
+        setDialogPinSync(outriggerDialog, false);
+        outriggerDialog.removeAttribute('open');
+    });
+}
 
 
 const boomDialog = document.getElementById('boom-angle-dialog');
@@ -3384,6 +3575,25 @@ const boomDialog = document.getElementById('boom-angle-dialog');
 
 
 });
+
+let highestModalZIndex = 2000;
+
+function bringToFront(dialogEl) {
+    if (!dialogEl) return;
+
+    // 他の開いているモーダルより必ず大きくする
+    document.querySelectorAll('dialog.popup-window, dialog.rating-limit-modal').forEach((el) => {
+        if (el === dialogEl) return;
+        const z = parseInt(window.getComputedStyle(el).zIndex, 10);
+        if (Number.isFinite(z) && z >= highestModalZIndex) {
+            highestModalZIndex = z;
+        }
+    });
+
+    highestModalZIndex += 1;
+    dialogEl.style.zIndex = String(highestModalZIndex);
+}
+window.bringToFront = bringToFront;
 
 
 // 円弧(Arc)計算ヘルパー
@@ -5611,23 +5821,32 @@ function getSideViewSpec(angleDeg) {
 }
 
 function closeHookDialog() {
-    const hookDialog = document.getElementById('hook-setting-dialog');
-    if (!hookDialog) return;
-    if (typeof hookDialog.close === 'function' && hookDialog.open) {
-        hookDialog.close();
-    }
-    hookDialog.removeAttribute('open');
+  const hookDialog = document.getElementById("hook-setting-dialog");
+  if (!hookDialog) return;
+
+  setModalPinned(hookDialog, false);
+  setDialogPinSync(hookDialog, false);
+  if (typeof hookDialog.close === "function" && hookDialog.open) {
+    hookDialog.close();
+  }
+  hookDialog.removeAttribute("open");
 }
 
 function closeBoomDialog() {
-    const dialog = document.getElementById('boom-angle-dialog');
-    const pinBtn = document.getElementById('pin-boom-angle-dialog');
-    isBoomDialogPinned = false;
-    if (pinBtn) pinBtn.classList.remove('pinned');
-    syncSharedPinButtons();
-    closeHookDialog();
-    if (dialog?.open) dialog.close();
+  const dialog = document.getElementById("boom-angle-dialog");
+  if (!dialog) return;
+
+  setModalPinned(dialog, false);
+  setDialogPinSync(dialog, false);
+  // closeHookDialog(); // ← フックモーダルを連動して閉じないよう削除
+
+  if (typeof dialog.close === "function" && dialog.open) {
+    dialog.close();
+  }
+  dialog.removeAttribute("open");
+  if (typeof enableScroll === "function") {
     enableScroll();
+  }
 }
 
 function setBoomDialogPinned(pinned) {
@@ -6194,3 +6413,222 @@ function getBoomHeadDimensions() {
     };
 }
 
+
+
+const dialogPinState = new Map();
+const PINNED_DIALOG_IDS = [
+  "boom-angle-dialog",
+  "outrigger-dialog",
+  "hook-setting-dialog",
+];
+
+function getPinButton(dialogEl) {
+  return dialogEl?.querySelector("[data-pin-button], .pin-toggle-btn, .pin-btn") || null;
+}
+
+function syncPinButtonVisual(dialogEl, isPinned) {
+  const btn = getPinButton(dialogEl);
+  if (!btn) return;
+
+  const active = Boolean(isPinned);
+  btn.dataset.pinned = String(active);
+  btn.setAttribute("aria-pressed", String(active));
+  btn.classList.toggle("pinned", active);
+  btn.classList.toggle("is-pinned", active);
+}
+
+function setDialogPinSync(dialogEl, isPinned) {
+  if (!dialogEl) return;
+  const active = Boolean(isPinned);
+
+  modalPinState.set(dialogEl, active);
+  dialogEl.dataset.pinned = String(active);
+  if (dialogEl.id) {
+    dialogPinState.set(dialogEl.id, active);
+  }
+  if (dialogEl.id === "boom-angle-dialog") {
+    isBoomDialogPinned = active;
+  }
+
+  const headerEl = dialogEl.querySelector(".popup-header, .dialog-tabs");
+  if (headerEl) {
+    headerEl.style.cursor = active ? "default" : "move";
+  }
+
+  syncPinButtonVisual(dialogEl, active);
+}
+
+function setDialogPinned(dialogId, isPinned) {
+  const dialogEl = document.getElementById(dialogId);
+  const nextState = Boolean(isPinned);
+  dialogPinState.set(dialogId, nextState);
+  if (dialogEl) {
+    dialogEl.dataset.pinned = String(nextState);
+    syncPinButtonVisual(dialogEl, nextState);
+  }
+}
+
+function isDialogPinned(dialogId) {
+  return Boolean(dialogPinState.get(dialogId));
+}
+
+function closeDialogByButton(dialogId) {
+  const dialogEl = document.getElementById(dialogId);
+  // ×ボタン押下時は必ずピン留めを解除してから閉じます
+  setDialogPinned(dialogId, false);
+  if (!dialogEl) return;
+  if (typeof dialogEl.close === "function" && dialogEl.open) {
+    dialogEl.close();
+  } else {
+    dialogEl.removeAttribute("open");
+    dialogEl.classList.remove("is-open");
+  }
+}
+
+function bindDialogPinAndCloseEvents() {
+  PINNED_DIALOG_IDS.forEach((dialogId) => {
+    const dialogEl = document.getElementById(dialogId);
+    if (!dialogEl) return;
+
+    setDialogPinned(dialogId, false);
+
+    const pinBtn = getPinButton(dialogEl);
+    pinBtn?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setDialogPinned(dialogId, !isDialogPinned(dialogId));
+    });
+
+    const closeBtn = dialogEl.querySelector("[data-close-button], .dialog-close-btn");
+    closeBtn?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closeDialogByButton(dialogId);
+    });
+
+    // ピン留めON時は外部クリックで閉じません
+    dialogEl.addEventListener("click", (event) => {
+      if (event.target === dialogEl && !isDialogPinned(dialogId)) {
+        closeDialogByButton(dialogId);
+      }
+    });
+  });
+}
+
+let ratingLimitPercent = 100; // 初期値: 100%
+
+function normalizeLimitPercent(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 100;
+  return Math.min(100, Math.max(1, Math.round(num * 10) / 10));
+}
+
+// 小数点を含めて最大4文字（0以下・空・非数値は ""）
+function formatTonFourChars(value) {
+  if (value === "" || value === null || value === undefined) return "";
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return "";
+
+  // まず最大4文字（例: 0.62 -> "0.62", 10.23 -> "10.2", 100.4 -> "100"）
+  let text = String(Number(num.toFixed(3)));
+  if (text.length > 4) {
+    // 小数点位置に応じて四捨五入してから4文字以内に収める
+    const intPart = String(Math.trunc(num));
+    if (intPart.length >= 4) {
+      text = String(Math.round(num)).slice(0, 4);
+    } else {
+      const decimals = Math.max(0, 4 - intPart.length - 1); // '.' 分を引く
+      text = Number(num.toFixed(decimals)).toString();
+      if (text.length > 4) {
+        text = text.slice(0, 4).replace(/\.$/, "");
+      }
+    }
+  }
+  return text;
+}
+
+function getLimitedRatedLoad(rawWeight) {
+  const capped = typeof applyRatingCaps === "function" ? applyRatingCaps(rawWeight) : rawWeight;
+  if (capped === "" || capped === null || capped === undefined || !Number.isFinite(Number(capped))) {
+    return {
+      cappedValue: "",
+      limitedValue: NaN,
+      formattedText: "",
+    };
+  }
+
+  const limited = Number(capped) * (ratingLimitPercent / 100);
+  return {
+    cappedValue: capped,
+    limitedValue: limited,
+    formattedText: formatTonFourChars(limited),
+  };
+}
+
+function renderRatingLimitBadge() {
+  const badgeEl = document.getElementById("rating-limit-badge");
+  if (!badgeEl) return;
+
+  badgeEl.hidden = false;
+  badgeEl.textContent = ratingLimitPercent < 100
+    ? `${ratingLimitPercent}%`
+    : "100%";
+  badgeEl.classList.toggle("is-limited", ratingLimitPercent < 100);
+}
+
+function applyRatingLimitPercent(nextPercent) {
+  ratingLimitPercent = normalizeLimitPercent(nextPercent);
+  renderRatingLimitBadge();
+  // ▼ 変更：recalculateAndRenderLoad() を既存の MaxWeit() に置換
+  if (typeof MaxWeit === "function") {
+    MaxWeit();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const openBtn = document.getElementById("rating-limit-badge") || document.getElementById("open-limit-modal-btn");
+  const dialog = document.getElementById("rating-limit-dialog");
+  const inputEl = document.getElementById("rating-limit-input");
+  const cancelBtn = document.getElementById("rating-limit-cancel");
+  const formEl = document.getElementById("rating-limit-form");
+
+  dialog?.addEventListener("click", (e) => {
+    if (e.target === dialog) {
+      dialog.close();
+    }
+  });
+
+  openBtn?.addEventListener("click", () => {
+    if (!dialog) return;
+    if (inputEl) inputEl.value = String(ratingLimitPercent);
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  });
+
+  dialog?.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = Number(btn.dataset.preset);
+      if (inputEl) inputEl.value = String(val);
+      applyRatingLimitPercent(val);
+      dialog.close();
+    });
+  });
+
+  cancelBtn?.addEventListener("click", () => dialog?.close());
+
+  formEl?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    applyRatingLimitPercent(inputEl?.value ?? 100);
+    dialog?.close();
+  });
+
+  document.getElementById("hook-setting-close-btn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  closeHookDialog();
+});
+
+document.getElementById("close-boom-angle-dialog")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  closeBoomDialog();
+});
+
+  renderRatingLimitBadge();
+});
