@@ -171,6 +171,10 @@ async function fetchCraneDataPreset(model, MaxHolizon, MaxHight, XsizeHolizon) {
 let BoomAngle = 0;
 let BoomWidth = 0;
 let SB = 0;
+let hasCounterweight = 0;   // 製品情報 B7（BaseData[6][1]）
+let selectedCW = '0';       // 現状は '0'（CWなし）のみ
+let counterweightOptions = [{ value: '0', label: 'CWなし' }]; // 空データ相当
+let hasSpecialBoom = 1;     // 製品情報 B8（BaseData[7][1]）
 let jibB = 0;
 let JibSteps=[];
 let minAngle;
@@ -508,25 +512,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 
-    // フックモーダルを開く側
-triggerBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    syncBoomHookButton();
-    if (!hookDialog) return;
 
-    if (!hookDialog.hasAttribute('open')) {
-        const rect = triggerBtn.getBoundingClientRect();
-        const x = Math.min(window.innerWidth - 260, Math.max(12, rect.left - 240));
-        const y = Math.min(window.innerHeight - 220, Math.max(12, rect.top));
-        if (typeof setDialogPosition === 'function') {
-            setDialogPosition(hookDialog, x, y);
-        } else {
-            hookDialog.style.transform = `translate(${x}px, ${y}px)`;
-        }
-        hookDialog.setAttribute('open', '');
-    }
-    if (typeof bringToFront === 'function') bringToFront(hookDialog);
-});
 
     closeBtn?.addEventListener('click', () => {
         hookDialog?.removeAttribute('open');
@@ -565,18 +551,12 @@ function openBoomAngleDialogTab(tabId) {
     panel.classList.toggle("active", panel.id === tabId);
   });
 
-  if (!dialog.open && !dialog.hasAttribute("open")) {
-    const x = Math.max(8, Math.round(window.innerWidth / 2 - 120));
-    const y = Math.max(8, Math.round(window.innerHeight / 3));
-    if (typeof setDialogPosition === "function") {
-      setDialogPosition(dialog, x, y);
-    } else {
-      dialog.style.transform = `translate(${x}px, ${y}px)`;
-    }
+if (!dialog.open && !dialog.hasAttribute("open")) {
     if (typeof dialog.show === "function") {
       dialog.show();
     }
     dialog.setAttribute("open", "");
+    positionDialogCenteredIfFirstTime(dialog);
   }
 
   if (typeof disableScroll === "function") disableScroll();
@@ -614,18 +594,12 @@ function openOutriggerDialogPage(pageNum) {
     syncAllOutriggerVisuals();
   }
 
-  if (!dialog.open && !dialog.hasAttribute("open")) {
-    const x = Math.max(8, Math.round(window.innerWidth - 340));
-    const y = Math.max(8, 80);
-    if (typeof setDialogPosition === "function") {
-      setDialogPosition(dialog, x, y);
-    } else {
-      dialog.style.transform = `translate(${x}px, ${y}px)`;
-    }
+if (!dialog.open && !dialog.hasAttribute("open")) {
     if (typeof dialog.show === "function") {
       dialog.show();
     }
     dialog.setAttribute("open", "");
+    positionDialogCenteredIfFirstTime(dialog);
   }
 
   if (typeof bringToFront === "function") bringToFront(dialog);
@@ -640,24 +614,12 @@ function openHookSettingDialog(triggerEl) {
     syncBoomHookButton();
   }
 
-  if (!hookDialog.open && !hookDialog.hasAttribute("open")) {
-    const rect = triggerEl?.getBoundingClientRect?.();
-    const x = rect
-      ? Math.min(window.innerWidth - 260, Math.max(12, rect.left - 240))
-      : Math.max(12, window.innerWidth - 280);
-    const y = rect
-      ? Math.min(window.innerHeight - 220, Math.max(12, rect.top))
-      : 100;
-
-    if (typeof setDialogPosition === "function") {
-      setDialogPosition(hookDialog, x, y);
-    } else {
-      hookDialog.style.transform = `translate(${x}px, ${y}px)`;
-    }
+if (!hookDialog.open && !hookDialog.hasAttribute("open")) {
     if (typeof hookDialog.show === "function") {
       hookDialog.show();
     }
     hookDialog.setAttribute("open", "");
+    positionDialogCenteredIfFirstTime(hookDialog);
   }
 
   if (typeof bringToFront === "function") bringToFront(hookDialog);
@@ -676,18 +638,18 @@ function bindSvgModalTriggers() {
     });
   };
 
-  // ブーム -> ブーム設定タブ
+// ブーム -> ブーム設定タブ
   bindTrigger("#boom, #boom-trigger", () => openBoomAngleDialogTab("tab-boom"));
 
   // ジブ -> ジブ設定タブ
-  bindTrigger("#jib, #jibHead", () => openBoomAngleDialogTab("tab-jib"));
+  bindTrigger("#jib, #jibHead, #jib-trigger", () => openBoomAngleDialogTab("tab-jib"));
 
   // キャビン -> 旋回角度タブ（2枚目）
   bindTrigger("#Cabin", () => openOutriggerDialogPage(2));
 
   // アウトリガー -> 張出設定タブ（1枚目）
   bindTrigger(
-    "#outriggers-rear-left, #outriggers-rear-right, #outriggers-front-left, #outriggers-front-right",
+    "#outriggers-rear-left, #outriggers-rear-right, #outriggers-front-left, #outriggers-front-right, #outrigger-sidebar-trigger",
     () => openOutriggerDialogPage(1)
   );
 
@@ -777,6 +739,7 @@ function syncAllOutriggerVisuals() {
     syncSliderToSelectedOutriggers();
     syncOutriggerPairButtonsState();
     syncFrontRearZoneSectors();
+    syncSidebarOutriggerOverview();
 }
 
 function setOutriggerSelectEnabled(enabled) {
@@ -839,7 +802,7 @@ function syncOutriggerSelectLockState() {
     const positions = ['fl', 'fr', 'rl', 'rr'];
     const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos));
     const isAnySelected = selectedKeys.length > 0;
-    setOutriggerSelectEnabled(isAnySelected);
+    setOutriggerSelectEnabled(true);
 
     const sliderEl = document.getElementById('outrigger-slider');
     const labelEl = document.getElementById('outrigger-slider-label');
@@ -1068,7 +1031,7 @@ function syncSliderToSelectedOutriggers() {
     const positions = ['fl', 'fr', 'rl', 'rr'];
     const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos));
     const isAnySelected = selectedKeys.length > 0;
-    setOutriggerSelectEnabled(isAnySelected);
+    setOutriggerSelectEnabled(true);
 
     const sliderEl = document.getElementById('outrigger-slider');
     const labelEl = document.getElementById('outrigger-slider-label');
@@ -1130,14 +1093,15 @@ function toggleOutriggerPairSelection(pairKeys) {
     if (!Array.isArray(pairKeys) || pairKeys.length === 0) return;
 
     const validKeys = pairKeys.filter(k => ['fl', 'fr', 'rl', 'rr'].includes(k));
-    const allPairSelected = validKeys.every(k => selectedOutriggerPositions.has(k));
+    if (validKeys.length === 0) return;
 
-    if (allPairSelected) {
+    const isAlreadySelected = validKeys.every(k => selectedOutriggerPositions.has(k));
+    if (isAlreadySelected) {
         validKeys.forEach(k => selectedOutriggerPositions.delete(k));
     } else {
         validKeys.forEach(k => selectedOutriggerPositions.add(k));
     }
-
+    
     syncAllOutriggerVisuals();
     syncSliderToSelectedOutriggers();
     syncOutriggerPairButtonsState();
@@ -1236,7 +1200,7 @@ function syncOutriggerOverviewSvg() {
 
 // 2枚目（旋回角度）上に半透明で重ねるアウトリガー4本を更新
 function syncRotationOutriggerOverlay() {
-    const ovSvg = document.getElementById('outrigger-rotation-overlay-svg');
+    const ovSvg = document.getElementById('cabin-outrigger-layer') || document.getElementById('cabin-rotation-svg');
     if (!ovSvg) return;
 
     const cx = 90;
@@ -1275,14 +1239,127 @@ function syncRotationOutriggerOverlay() {
     
 }
 
+function syncSidebarOutriggerOverview() {
+    const svg = document.getElementById('sidebar-outrigger-overview-svg');
+    if (!svg) return;
+
+    const cx = 90;
+    const isHMode = outriggerInnerMode === 'H';
+    const baseOffsetX = isHMode ? 6 : 14;
+    const maxSpanX = isHMode ? 46 : 38;
+
+    const items = [
+        { key: 'fl', dx: -1, yAnchor: 70 },
+        { key: 'fr', dx:  1, yAnchor: 70 },
+        { key: 'rl', dx: -1, yAnchor: 110 },
+        { key: 'rr', dx:  1, yAnchor: 110 }
+    ];
+
+    items.forEach(p => {
+        const level = outriggerStates && outriggerStates[p.key] != null ? outriggerStates[p.key] : 1;
+        const ratio = getOutriggerRatio(level);
+        const x1 = cx + p.dx * baseOffsetX;
+        const y1 = p.yAnchor;
+        const x2 = x1 + p.dx * maxSpanX * ratio;
+
+        const arm = svg.querySelector(`[data-overview-arm="${p.key}"]`);
+        const pad = svg.querySelector(`[data-overview-pad="${p.key}"]`);
+        if (arm) {
+            arm.setAttribute('x1', x1);
+            arm.setAttribute('y1', y1);
+            arm.setAttribute('x2', x2);
+            arm.setAttribute('y2', y1);
+        }
+        if (pad) {
+            pad.setAttribute('x', x2 - 6);
+            pad.setAttribute('y', y1 - 6);
+        }
+    });
+
+    const angle = (((Number(cabinAngle) || 0) % 360) + 360) % 360;
+    const rad = (angle * Math.PI) / 180;
+    const tipX = cx + 64 * Math.sin(rad);
+    const tipY = cx - 64 * Math.cos(rad);
+    const tailX = cx - 18 * Math.sin(rad);
+    const tailY = cx + 18 * Math.cos(rad);
+
+    const ptr = document.getElementById('sidebar-overlay-cabin-boom-pointer');
+    const tip = document.getElementById('sidebar-overlay-cabin-boom-tip');
+    const degEl = document.getElementById('sidebar-outrigger-overlay-deg');
+    if (ptr) {
+        ptr.setAttribute('x1', tailX);
+        ptr.setAttribute('y1', tailY);
+        ptr.setAttribute('x2', tipX);
+        ptr.setAttribute('y2', tipY);
+    }
+    if (tip) {
+        tip.setAttribute('cx', tipX);
+        tip.setAttribute('cy', tipY);
+    }
+    if (tip && tip.parentNode) {
+        tip.parentNode.appendChild(tip);
+    }
+    if (degEl) {
+        degEl.textContent = `${angle.toFixed(0)}°`;
+    }
+}
+
+// 特殊伸縮ボタンの状態反映（B8=0 または CWなし時は灰色・無効化・SB=0）
+function syncSpecialBoomButtonState() {
+    const sbb = document.getElementById('specail-boom-button');
+    if (!sbb) return;
+
+    const isDisabled = Number(hasSpecialBoom) === 0 || Number(hasCounterweight) === 0;
+    sbb.disabled = isDisabled;
+    sbb.classList.toggle('is-disabled', isDisabled);
+
+    if (isDisabled) {
+        SB = 0;
+        sbb.classList.remove('active');
+    } else {
+        sbb.classList.toggle('active', SB === 1);
+    }
+}
+
+// CWボタン・セレクトの同期（B7=0は灰色・無効化、B7!==0はピンク色・有効化）
+function syncCounterweightUI() {
+    const cwBtn = document.getElementById('counterweight-button');
+    const cwSelect = document.getElementById('counterweight-select');
+    const isCwDisabled = Number(hasCounterweight) === 0;
+
+    if (cwSelect) {
+        cwSelect.innerHTML = counterweightOptions
+            .map(opt => `<option value="${opt.value}">${opt.label}</option>`)
+            .join('');
+        cwSelect.value = selectedCW;
+        cwSelect.disabled = isCwDisabled;
+    }
+
+    if (cwBtn) {
+        const current = counterweightOptions.find(opt => opt.value === selectedCW);
+        cwBtn.textContent = current ? current.label : 'CWなし';
+        cwBtn.disabled = isCwDisabled;
+        cwBtn.setAttribute('aria-disabled', String(isCwDisabled));
+        cwBtn.classList.toggle('is-disabled', isCwDisabled);
+        if (isCwDisabled && document.activeElement === cwBtn) {
+            cwBtn.blur();
+        }
+    }
+}
+
 // ボタンイベント設定
 const SBB = document.getElementById('specail-boom-button');
 if (SBB) {
     SBB.addEventListener('click', () => {
+        if (SBB.disabled || Number(hasSpecialBoom) === 0 || Number(hasCounterweight) === 0) {
+            SBB.blur();
+            return;
+        }
         SB = SB === 0 ? 1 : 0;
-        SBB.classList.toggle('active');
+        SBB.classList.toggle('active', SB === 1);
         const lengthSlider = document.getElementById('boom-length-slider');
         lengthSlider?.dispatchEvent(new Event('input', { bubbles: true }));
+        SBB.blur();
     });
 }
 
@@ -1384,6 +1461,12 @@ if (typeof drawLeftOutrigger === "function") {
         CD = BaseData[3][1],
         BoomMaxAngle = BaseData[4][1],
         SpecialBoom = BaseData[7][1];
+
+    hasCounterweight = Number(BaseData?.[6]?.[1]) || 0; // 製品情報 B7
+    hasSpecialBoom = Number(SpecialBoom) || 0;          // 製品情報 B8
+    selectedCW = '0';
+    syncCounterweightUI();
+    syncSpecialBoomButtonState();
 
         SL = BaseData[22][1];
         SL = Number(BaseData[22][1]) === 1 ? 1 : 0;
@@ -2130,12 +2213,21 @@ function applyOutriggerLevelToSelected(levelNum) {
     const maxNum = Math.max(2, Number(outriggerNumber) || 3);
     const minAllowed = getMinAllowedOutriggerLevel();
     const num = Math.max(minAllowed, Math.min(maxNum, Number(levelNum)));
-    if (selectedOutriggerPositions.size === 0 || Number.isNaN(num)) return;
+    if (Number.isNaN(num)) return;
+
+    ensureAllOutriggersSelectedIfEmpty();
 
     const sliderEl = document.getElementById('outrigger-slider');
     if (sliderEl) {
         sliderEl.value = String(num);
         sliderEl.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+}
+function ensureAllOutriggersSelectedIfEmpty() {
+    if (selectedOutriggerPositions.size > 0) return;
+    ['fl', 'fr', 'rl', 'rr'].forEach(pos => selectedOutriggerPositions.add(pos));
+    if (typeof syncOutriggerPairButtonsState === 'function') {
+        syncOutriggerPairButtonsState();
     }
 }
 
@@ -2919,12 +3011,43 @@ function clampDialogPosition(dialogEl, x, y, margin = 8) {
     return { x: clampedX, y: clampedY };
 }
 
+
+
 function setDialogPosition(dialogEl, x, y) {
     if (!dialogEl) return;
     const { x: nx, y: ny } = clampDialogPosition(dialogEl, x, y);
     dialogEl.dataset.x = String(nx);
     dialogEl.dataset.y = String(ny);
     dialogEl.style.transform = `translate(${nx}px, ${ny}px)`;
+}
+
+
+function positionDialogCenteredIfFirstTime(dialogEl) {
+    if (!dialogEl) return;
+    if (dialogEl.dataset.userMoved === '1') {
+        const pos = getDialogPosition(dialogEl);
+        setDialogPosition(dialogEl, pos.x, pos.y);
+        return;
+    }
+
+    // 寸法取得のため一時表示して中央座標を計算
+    const prevDisplay = dialogEl.style.display;
+    const prevVisibility = dialogEl.style.visibility;
+    if (!dialogEl.open && !dialogEl.hasAttribute('open')) {
+        dialogEl.style.visibility = 'hidden';
+        dialogEl.style.display = 'block';
+    }
+    const rect = dialogEl.getBoundingClientRect();
+    if (!dialogEl.open && !dialogEl.hasAttribute('open')) {
+        dialogEl.style.display = prevDisplay;
+        dialogEl.style.visibility = prevVisibility;
+    }
+
+    const width = rect.width > 0 ? rect.width : 320;
+    const height = rect.height > 0 ? rect.height : 260;
+    const centerX = Math.round((window.innerWidth - width) / 2);
+    const centerY = Math.round((window.innerHeight - height) / 2);
+    setDialogPosition(dialogEl, centerX, centerY);
 }
 
 function getDialogPosition(dialogEl) {
@@ -3022,6 +3145,7 @@ headerEl.addEventListener('pointermove', (e) => {
     const clamped = clampDialogPosition(dialogEl, nextX, nextY);
     currentX = clamped.x;
     currentY = clamped.y;
+    dialogEl.dataset.userMoved = '1';
     setDialogPosition(dialogEl, currentX, currentY);
 });
 
@@ -3106,15 +3230,13 @@ let highestZIndex = 1000;
     }
 
     // ダイアログを開く共通関数（setDialogPosition で初期位置も画面内に収める）
-    function openBoomDialog() {
+function openBoomDialog() {
         if (dialog && !dialog.open && !dialog.hasAttribute('open')) {
-            const initX = window.innerWidth / 2 - 120;
-            const initY = window.innerHeight / 3;
-            setDialogPosition(dialog, initX, initY);
             if (typeof dialog.show === 'function') {
                 dialog.show();
             }
             dialog.setAttribute('open', '');
+            positionDialogCenteredIfFirstTime(dialog);
         }
         disableScroll();
         bringToFront(dialog);
@@ -3501,11 +3623,23 @@ const onBoomOrJibTrigger = Boolean(
                     if (btn) btn.classList.remove('selected');
                 });
             }
-
-            e.stopPropagation();
-            outriggerDialog.setAttribute('open', '');
-           
+// 【追加】sketch.js（powerTrainEl の click イベント内、e.stopPropagation(); の直後）
+            if (typeof openOutriggerDialogPage === 'function') {
+                openOutriggerDialogPage(1);
+            } else {
+                if (typeof outriggerDialog.show === 'function' && !outriggerDialog.open) {
+                    outriggerDialog.show();
+                }
+                outriggerDialog.setAttribute('open', '');
+                if (typeof positionDialogCenteredIfFirstTime === 'function') {
+                    positionDialogCenteredIfFirstTime(outriggerDialog);
+                }
+                if (typeof bringToFront === 'function') {
+                    bringToFront(outriggerDialog);
+                }
+            }
         });
+           
     }
 
     // 閉じる処理
@@ -3882,8 +4016,15 @@ function refreshAfterOutriggerChange() {
 const outriggerSlider = document.getElementById('outrigger-slider');
 if (outriggerSlider && !outriggerSlider.dataset.boundSync) {
     outriggerSlider.dataset.boundSync = '1';
+
+    outriggerSlider.addEventListener('change', () => {
+        outriggerSlider.blur();
+    });
     outriggerSlider.addEventListener('input', () => {
-        if (selectedOutriggerPositions.size === 0) return;
+
+        const targetPositions = selectedOutriggerPositions.size > 0
+          ? Array.from(selectedOutriggerPositions)
+          : ['fl', 'fr', 'rl', 'rr'];
 
         const minAllowed = getMinAllowedOutriggerLevel();
 let selectedNum = Number(outriggerSlider.value);
@@ -3896,7 +4037,7 @@ if (selectedNum < minAllowed) {
         const maxNum = Math.max(2, Number(outriggerNumber) || 3);
         if (Number.isNaN(selectedNum) || selectedNum < 1 || selectedNum > maxNum) return;
 
-        selectedOutriggerPositions.forEach(pos => {
+        targetPositions.forEach(pos => {
             if (Object.prototype.hasOwnProperty.call(outriggerStates, pos)) {
                 outriggerStates[pos] = selectedNum;
             }
@@ -4058,14 +4199,14 @@ window.onkeydown= (e) => {
 
 }
 
-   if (pressedKeys.has('x')) {
+if (pressedKeys.has('x')) {
     e.preventDefault();
-        // キーの長押し連打（e.repeat）でなければ実行
-        if (!e.repeat && SBB) {
+        // キーの長押し連打（e.repeat）でなく、ボタンが有効な場合のみ実行
+        if (!e.repeat && SBB && !SBB.disabled) {
             SBB.click();
+            SBB.blur();
         }
     }
-
 
 
 if (e.code === 'Space' || pressedKeys.has(' ') || pressedKeys.has('space')) {
@@ -4555,6 +4696,17 @@ function syncCabinRotationUI() {
     }
 
 
+    const rotSvgEl = document.getElementById('cabin-rotation-svg');
+    if (rotSvgEl) {
+        if (boomPointer && boomPointer.parentNode === rotSvgEl) {
+            rotSvgEl.appendChild(boomPointer);
+        }
+        if (tipDot && tipDot.parentNode === rotSvgEl) {
+            rotSvgEl.appendChild(tipDot);
+        }
+    }
+
+
     // 2枚目SVG内のアウトリガー4本を更新
     const rotSvg = document.getElementById('cabin-rotation-svg');
     if (rotSvg) {
@@ -4607,6 +4759,10 @@ function syncCabinRotationUI() {
     }
     if (overlayDeg) {
         overlayDeg.textContent = `${angle.toFixed(0)}°`;
+    }
+
+    if (typeof syncRotationOutriggerOverlay === 'function') {
+        syncRotationOutriggerOverlay();
     }
 }
 
@@ -4724,14 +4880,8 @@ function initOutriggerPagedDialog() {
                     <rect x="76" y="64" width="28" height="52" rx="5" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
                     <circle cx="90" cy="90" r="6" fill="#cfd6dd" />
 
-                    <!-- 旋回方向（ブーム/上部旋回体）ライン＆先端マーカー -->
-                    <line id="cabin-boom-pointer" x1="90" y1="108" x2="90" y2="26" stroke="#f39c12" stroke-width="4" stroke-linecap="round" />
-                    <circle id="cabin-boom-tip" cx="90" cy="26" r="6" fill="#fff" stroke="#f39c12" stroke-width="2.5" />
-                </svg>
-
-                <!-- 1枚目（アウトリガー張出）を透過して重ねるレイヤー -->
-                <div class="cabin-outrigger-overlay" aria-hidden="true">
-                    <svg id="outrigger-rotation-overlay-svg" class="cabin-rotation-svg" viewBox="0 0 180 180">
+                    <!-- アウトリガー（車体より前面・旋回針より背面） -->
+                    <g id="cabin-outrigger-layer">
                         <line data-overlay-arm="fl" x1="76" y1="70" x2="46" y2="70" stroke="#e67e22" stroke-width="3.5" stroke-linecap="round" />
                         <rect data-overlay-pad="fl" x="41" y="65" width="10" height="10" rx="2" fill="#e67e22" />
 
@@ -4743,8 +4893,12 @@ function initOutriggerPagedDialog() {
 
                         <line data-overlay-arm="rr" x1="104" y1="110" x2="134" y2="110" stroke="#2ecc71" stroke-width="3.5" stroke-linecap="round" />
                         <rect data-overlay-pad="rr" x="129" y="105" width="10" height="10" rx="2" fill="#2ecc71" />
-                    </svg>
-                </div>
+                    </g>
+
+                    <!-- 旋回方向（ブーム/上部旋回体）ライン＆先端マーカー（最前面） -->
+                    <line id="cabin-boom-pointer" x1="90" y1="108" x2="90" y2="26" stroke="#f39c12" stroke-width="4" stroke-linecap="round" />
+                    <circle id="cabin-boom-tip" cx="90" cy="26" r="6" fill="#fff" stroke="#f39c12" stroke-width="2.5" />
+                </svg>
             </div>
 
             <div class="cabin-angle-readout">
@@ -6050,8 +6204,10 @@ function updateGroundAndLiftDisplay() {
     const groundLift = calculateGroundLiftMeters();
     const currentHook = typeof getCurrentSelectedHook === 'function' ? getCurrentSelectedHook() : null;
     const isChildHook = Boolean(currentHook && currentHook.type === 'child');
+    const effectiveParts = typeof getEffectiveWireParts === 'function' ? Number(getEffectiveWireParts()) : 1;
 
-    if (jibB === 1 || isChildHook) {
+    // ジブ装着時・子フック時・親フックでちょうど4本の時は括弧書きなし
+    if (jibB === 1 || isChildHook || effectiveParts === 4) {
         el.textContent = `${groundLift.toFixed(1)}`;
         return;
     }
@@ -6632,3 +6788,38 @@ document.getElementById("close-boom-angle-dialog")?.addEventListener("click", (e
 
   renderRatingLimitBadge();
 });
+
+const cwOpenBtn = document.getElementById("counterweight-button");
+  const cwDialog = document.getElementById("counterweight-dialog");
+  const cwCloseBtn = document.getElementById("counterweight-close-btn");
+  const cwSelect = document.getElementById("counterweight-select");
+  const cwForm = document.getElementById("counterweight-form");
+
+cwOpenBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!cwDialog || Number(hasCounterweight) === 0) {
+      cwOpenBtn?.blur();
+      return;
+    }
+    syncCounterweightUI();
+    if (typeof cwDialog.showModal === "function") cwDialog.showModal();
+    else cwDialog.setAttribute("open", "");
+  });
+
+  cwCloseBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cwDialog?.close();
+  });
+
+  cwDialog?.addEventListener("click", (e) => {
+    if (e.target === cwDialog) {
+      cwDialog.close();
+    }
+  });
+
+  cwForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    selectedCW = cwSelect?.value ?? "0";
+    syncCounterweightUI();
+    cwDialog?.close();
+  });

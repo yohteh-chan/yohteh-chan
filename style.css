@@ -291,6 +291,158 @@ font-size: 20px;
   border-color: #99c2ff;
 }
 
+/* ブーム設定タブ上部のボタン配置（CWボタン左、特殊伸縮ボタン右シフト） */
+.boom-top-controls {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+/* カウンターウェイトボタン（有効時：特殊伸縮ボタンと同じピンク色） */
+.cw-btn {
+  background-color: #ffb3b3;
+  color: #333;
+  border: 1px solid #ff9999;
+  padding: 5px 10px;
+  border-radius: 5px;
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.cw-btn:hover:not(:disabled) {
+  background-color: #ffa3a3;
+  border-color: #ff8585;
+}
+
+.cw-btn:focus,
+.cw-btn:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* CW無効時（B7=0：特殊伸縮ボタンと同じ灰色・押下不可） */
+.cw-btn:disabled,
+.cw-btn.is-disabled {
+  background-color: #555;
+  color: #ecf0f1;
+  border-color: #666;
+  filter: grayscale(100%);
+  opacity: 0.65;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* 特殊伸縮ボタン 無効時（製品情報B8=0 または CWなし機種切替時：ピン留めOFFと同じ灰色調・カーソルは同じpointer） */
+.toggle-btn:disabled,
+.toggle-btn.is-disabled {
+  background-color: #555;
+  color: #ecf0f1;
+  border-color: #666;
+  filter: grayscale(100%);
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+/* カウンターウェイト設定モーダル（定格荷重％制限モーダルと同系統） */
+#counterweight-dialog.cw-modal {
+  border: 1px solid #454f59;
+  background: #262c33;
+  color: #f3f6f9;
+  border-radius: 10px;
+  padding: 16px 18px;
+  min-width: 248px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+#counterweight-dialog.cw-modal::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* 特殊伸縮ボタンの選択（フォーカス）枠を解除 */
+.toggle-btn:focus,
+.toggle-btn:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* CWモーダルヘッダーと閉じるボタン（rating-limit-dialogと同系統） */
+#counterweight-dialog .rating-limit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+#counterweight-dialog .rating-limit-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+#counterweight-dialog .rating-limit-close-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #55606b;
+  border-radius: 999px;
+  background: #323942;
+  color: #f3f6f9;
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+#counterweight-dialog .rating-limit-close-btn:hover {
+  background: #e74c3c;
+  border-color: #e74c3c;
+  color: #ffffff;
+}
+
+#counterweight-dialog .cw-select-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+
+#counterweight-dialog #counterweight-select {
+  min-width: 120px;
+  padding: 5px 8px;
+  border: 1px solid #55606b;
+  border-radius: 4px;
+  background: #2b3036;
+  color: #f3f4f6;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+#counterweight-dialog #counterweight-apply {
+  padding: 6px 16px;
+  border: 1px solid #cfd6dd;
+  border-radius: 4px;
+  background: #eceff2;
+  color: #1a1e22;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#counterweight-dialog #counterweight-apply:hover {
+  background: #ffffff;
+}
+
 /*ジブ用ボタン*/
 .jib-Btn{
   background-color: #ffb3b3; /* 淡い赤 */
@@ -507,6 +659,14 @@ font-size: 20px;
 .pin-btn.pinned {
     filter: grayscale(0%);
     opacity: 1;
+}
+
+.pin-btn:focus,
+.pin-btn:focus-visible,
+.pin-btn:active {
+    outline: none;
+    box-shadow: none;
+    border: none;
 }
 
 /* ブーム角度パネルのクリック可能エリア */
@@ -1453,6 +1613,7 @@ body.sidebar-open #toggle-sidebar-btn {
     align-items: center;
 }
 
+
 .cabin-rotation-svg,
 .outrigger-overview-wrap .cabin-rotation-svg,
 .cabin-rotation-view .cabin-rotation-svg {
@@ -1583,12 +1744,7 @@ body.sidebar-open #toggle-sidebar-btn {
     box-sizing: border-box;
 }
 
-.cabin-stage-wrap {
-    position: relative;
-    width: 176px;
-    height: 176px;
-    flex-shrink: 0;
-}
+
 
 .outrigger-overview-wrap .cabin-rotation-svg,
 .cabin-rotation-view .cabin-rotation-svg {
@@ -1609,9 +1765,15 @@ body.sidebar-open #toggle-sidebar-btn {
 }
 
 /* 2枚目の下に重ねる透過アウトリガーを車体より前面に */
-.cabin-outrigger-overlay {
-    z-index: 3;
-    opacity: 0.65;
+#cabin-rotation-svg {
+    position: relative;
+    z-index: 4;
+}
+
+#cabin-boom-pointer,
+#cabin-boom-tip {
+    position: relative;
+    z-index: 5;
 }
 
 /* 1枚目の上に重ねる透過旋回針（クリック透過） */
@@ -2178,4 +2340,100 @@ body.sidebar-open #toggle-sidebar-btn {
 
 .tab-btn {
     touch-action: none;
+}
+
+.sidebar-jib-trigger {
+    cursor: pointer;
+    border-radius: 6px;
+}
+
+.sidebar-outrigger-trigger {
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 6px 4px 8px;
+    transition: background-color 0.15s ease;
+}
+
+
+
+
+.sidebar-outrigger-stage {
+    position: relative;
+    width: 228px;
+    height: 228px;
+    margin: 6px auto 0;
+    padding: 26px 26px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.sidebar-outrigger-stage .cabin-rotation-svg {
+    width: 176px;
+    height: 176px;
+    display: block;
+    pointer-events: none;
+}
+
+.sidebar-outrigger-stage .outrigger-rotation-overlay {
+    position: absolute;
+    inset: 26px;
+    display: block;
+    opacity: 0.95;
+    pointer-events: none;
+    z-index: 4;
+}
+
+.sidebar-outrigger-stage .outrigger-rotation-overlay .cabin-rotation-svg {
+    width: 100%;
+    height: 100%;
+}
+
+.sidebar-outrigger-stage #sidebar-overlay-cabin-boom-pointer {
+    stroke: #ffd166;
+    stroke-width: 5;
+    filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9));
+}
+
+.sidebar-outrigger-stage #sidebar-overlay-cabin-boom-tip {
+    r: 7;
+    fill: #ffffff;
+    stroke: #ff7b00;
+    stroke-width: 3;
+}
+
+.sidebar-outrigger-stage #sidebar-outrigger-overlay-deg {
+    top: 2px;
+    right: 2px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #1a1e22;
+    background: #f39c12;
+    border: 1px solid #ffe0a3;
+    padding: 2px 7px;
+    border-radius: 999px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.sidebar-outrigger-stage .outrigger-side-btn {
+    pointer-events: none;
+}
+
+.cabin-stage-wrap #cabin-rotation-svg {
+    position: relative;
+    z-index: 2;
+    background: transparent;
+}
+
+
+
+#cabin-rotation-svg #cabin-boom-pointer-layer,
+#cabin-rotation-svg #cabin-boom-pointer,
+#cabin-rotation-svg #cabin-boom-tip {
+    vector-effect: non-scaling-stroke;
+}
+
+#cabin-outrigger-layer {
+    opacity: 0.6;
 }
