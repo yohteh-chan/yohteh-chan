@@ -1109,21 +1109,10 @@ function toggleOutriggerPairSelection(pairKeys) {
 
 // 上下左右ボタンの .is-selected 状態を現在の選択状態に同期
 function syncOutriggerPairButtonsState() {
-    const pairs = {
-        top:    ['fl', 'fr'],
-        bottom: ['rl', 'rr'],
-        left:   ['fl', 'rl'],
-        right:  ['fr', 'rr']
-    };
-
     document.querySelectorAll('.outrigger-side-btn[data-side]').forEach(btn => {
-        const side = btn.dataset.side;
-        const keys = pairs[side] || [];
-        const isActive = keys.length > 0 && keys.every(k => selectedOutriggerPositions.has(k));
-        btn.classList.toggle('is-selected', isActive);
+        btn.classList.remove('is-selected');
     });
 }
-
 
 
 // 1. アウトリガーを水平（y2 = startY）に描画する関数
@@ -1255,12 +1244,13 @@ function syncSidebarOutriggerOverview() {
         { key: 'rr', dx:  1, yAnchor: 110 }
     ];
 
-    items.forEach(p => {
+   items.forEach(p => {
         const level = outriggerStates && outriggerStates[p.key] != null ? outriggerStates[p.key] : 1;
         const ratio = getOutriggerRatio(level);
         const x1 = cx + p.dx * baseOffsetX;
         const y1 = p.yAnchor;
         const x2 = x1 + p.dx * maxSpanX * ratio;
+        const y2 = y1;
 
         const arm = svg.querySelector(`[data-overview-arm="${p.key}"]`);
         const pad = svg.querySelector(`[data-overview-pad="${p.key}"]`);
@@ -1268,11 +1258,15 @@ function syncSidebarOutriggerOverview() {
             arm.setAttribute('x1', x1);
             arm.setAttribute('y1', y1);
             arm.setAttribute('x2', x2);
-            arm.setAttribute('y2', y1);
+            arm.setAttribute('y2', y2);
         }
         if (pad) {
             pad.setAttribute('x', x2 - 6);
-            pad.setAttribute('y', y1 - 6);
+            pad.setAttribute('y', y2 - 6);
+            pad.setAttribute('stroke', 'none');
+            pad.setAttribute('stroke-width', '0');
+            arm.style.display = '';
+            pad.style.display = '';
         }
     });
 
@@ -1689,9 +1683,8 @@ function syncJibHookButtonsState() {
     let FootpinTransY = MaxHight - footpinY / 100 + BoomWidth / 100 / 2;
 
     outriggerNumber =BaseData[1][3];//アウトリガーの段数
-    
-    
-updateOutriggerBtnLabels();
+    syncSidebarOutriggerOverview();
+    updateOutriggerBtnLabels();
     
     
 
@@ -1808,6 +1801,7 @@ updateOutriggerBtnLabels();
     cabinangle.oninput = (e) => {
             CabinAngle();
             syncCabinRotationUI();
+            syncSidebarOutriggerOverview();
         }
     }
 
@@ -2316,6 +2310,7 @@ if (outriggerSelect) {
             RearAngle = BaseData[15 + minFrontNumber]?.[30 + minRearNumber];
             slider?.dispatchEvent(new Event('input'));
             syncAllOutriggerVisuals();
+            syncSidebarOutriggerOverview();
             MaxWeit();
         }
     });
@@ -3990,6 +3985,7 @@ function refreshAfterOutriggerChange() {
     syncOutriggerOverviewSvg();
     syncRotationOutriggerOverlay();
     syncCabinRotationUI();
+    syncSidebarOutriggerOverview();
     updateOutriggerBtnLabels();
     syncSliderToSelectedOutriggers();
     syncOutriggerMinLockUI();
@@ -4778,6 +4774,7 @@ function setCabinAngleValue(nextDeg) {
     } else if (typeof CabinAngle === 'function') {
         CabinAngle();
         syncCabinRotationUI();
+        syncSidebarOutriggerOverview();
     }
 }
 

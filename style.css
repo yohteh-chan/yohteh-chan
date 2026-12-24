@@ -1917,11 +1917,6 @@ body.sidebar-open #toggle-sidebar-btn {
     background: #2e3640;
 }
 
-.outrigger-side-btn.is-selected {
-    border-color: #ffff00;
-    background: #3a3818;
-    color: #ffff00;
-}
 
 .outrigger-side-btn.side-top {
     top: 2px;
@@ -1947,7 +1942,13 @@ body.sidebar-open #toggle-sidebar-btn {
     transform: translateY(-50%);
 }
 
-
+.sidebar-outrigger-stage .outrigger-side-btn,
+.sidebar-outrigger-stage .outrigger-side-btn.is-selected {
+    pointer-events: none;
+    border-color: #5c6875;
+    background: #222830;
+    color: #dbe2ea;
+}
 
 
 
