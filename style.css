@@ -1950,6 +1950,13 @@ body.sidebar-open #toggle-sidebar-btn {
     color: #dbe2ea;
 }
 
+.outrigger-side-btn.is-selected {
+    border-color: #ffff00;
+    background: #3a3518;
+    color: #ffff00;
+    box-shadow: 0 0 0 2px rgba(255, 255, 0, 0.45);
+}
+
 
 
 #outriggers-rear-right .outrigger-beam,

@@ -1071,8 +1071,12 @@ function toggleOutriggerSelection(pos) {
     } else {
         selectedOutriggerPositions.add(pos);
     }
-    syncAllOutriggerVisuals();
-    syncSliderToSelectedOutriggers();
+    if (typeof refreshAfterOutriggerChange === 'function') {
+        refreshAfterOutriggerChange();
+    } else {
+        syncAllOutriggerVisuals();
+        syncSliderToSelectedOutriggers();
+    }
 }
 
 function toggleAllOutriggersSelection() {
@@ -1089,19 +1093,33 @@ function toggleAllOutriggersSelection() {
 
 
 // 指定した2本（例: ['fl', 'fr']）をまとめてトグル選択
+// 【書換】対象：toggleOutriggerPairSelection 関数全体（syncOutriggerPairButtonsState の直前）
 function toggleOutriggerPairSelection(pairKeys) {
     if (!Array.isArray(pairKeys) || pairKeys.length === 0) return;
 
-    const validKeys = pairKeys.filter(k => ['fl', 'fr', 'rl', 'rr'].includes(k));
+    const allPositions = ['fl', 'fr', 'rl', 'rr'];
+    const validKeys = pairKeys.filter(k => allPositions.includes(k));
     if (validKeys.length === 0) return;
 
-    const isAlreadySelected = validKeys.every(k => selectedOutriggerPositions.has(k));
-    if (isAlreadySelected) {
-        validKeys.forEach(k => selectedOutriggerPositions.delete(k));
-    } else {
+    const isExactPairSelected =
+        selectedOutriggerPositions.size === validKeys.length &&
+        validKeys.every(k => selectedOutriggerPositions.has(k));
+
+    selectedOutriggerPositions.clear();
+    if (!isExactPairSelected) {
         validKeys.forEach(k => selectedOutriggerPositions.add(k));
     }
-    
+
+    document.querySelectorAll('.outrigger-btn:not(.btn-all)').forEach(btn => {
+        const pos = btn.dataset.position;
+        if (pos) {
+            btn.classList.toggle('selected', selectedOutriggerPositions.has(pos));
+        }
+    });
+    if (typeof updateAllBtnState === 'function') {
+        updateAllBtnState();
+    }
+
     syncAllOutriggerVisuals();
     syncSliderToSelectedOutriggers();
     syncOutriggerPairButtonsState();
@@ -1109,8 +1127,17 @@ function toggleOutriggerPairSelection(pairKeys) {
 
 // 上下左右ボタンの .is-selected 状態を現在の選択状態に同期
 function syncOutriggerPairButtonsState() {
+    const sidePairs = {
+        top: ['fl', 'fr'],
+        bottom: ['rl', 'rr'],
+        left: ['fl', 'rl'],
+        right: ['fr', 'rr']
+    };
+
     document.querySelectorAll('.outrigger-side-btn[data-side]').forEach(btn => {
-        btn.classList.remove('is-selected');
+        const keys = sidePairs[btn.dataset.side] || [];
+        const isSelected = keys.length > 0 && keys.every(k => selectedOutriggerPositions.has(k));
+        btn.classList.toggle('is-selected', isSelected);
     });
 }
 
@@ -2720,6 +2747,277 @@ function getRotationSvgPoint(cx, cy, r, deg) {
     };
 }
 
+// 開始角〜終了角（時計回り）の「円弧のみ」の SVG path を生成（放射線を描かないことで境界線との重複を回避）
+function describeArcOnly(cx, cy, r, startDeg, endDeg) {
+    const start = (((Number(startDeg) % 360) + 360) % 360);
+    const end = (((Number(endDeg) % 360) + 360) % 360);
+    const span = (end - start + 360) % 360;
+    if (span <= 0 || r <= 0) return '';
+    if (span >= 359.99) {
+        return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.001} ${cy - r} Z`;
+    }
+
+    const pStart = getRotationSvgPoint(cx, cy, r, start);
+    const pEnd = getRotationSvgPoint(cx, cy, r, end);
+    const largeArcFlag = span > 180 ? 1 : 0;
+
+    return [
+        `M ${pStart.x.toFixed(2)} ${pStart.y.toFixed(2)}`,
+        `A ${r} ${r} 0 ${largeArcFlag} 1 ${pEnd.x.toFixed(2)} ${pEnd.y.toFixed(2)}`
+    ].join(' ');
+}
+
+// 開始角〜終了角（時計回り）の塗りつぶし扇形 SVG path を生成
+function describeSectorBetweenAngles(cx, cy, r, startDeg, endDeg) {
+    const start = (((Number(startDeg) % 360) + 360) % 360);
+    const end = (((Number(endDeg) % 360) + 360) % 360);
+    const span = (end - start + 360) % 360;
+    if (span <= 0 || r <= 0) return '';
+    if (span >= 359.99) {
+        return `M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${cx - 0.001} ${cy - r} Z`;
+    }
+
+    const pStart = getRotationSvgPoint(cx, cy, r, start);
+    const pEnd = getRotationSvgPoint(cx, cy, r, end);
+    const largeArcFlag = span > 180 ? 1 : 0;
+
+    return [
+        `M ${cx} ${cy}`,
+        `L ${pStart.x.toFixed(2)} ${pStart.y.toFixed(2)}`,
+        `A ${r} ${r} 0 ${largeArcFlag} 1 ${pEnd.x.toFixed(2)} ${pEnd.y.toFixed(2)}`,
+        'Z'
+    ].join(' ');
+}
+
+// 危険角度（DA）を扇の半径（SVG座標系）へ変換
+function convertDangerAngleToSectorRadius(daValue, maxRadius = 64) {
+    const da = Number(daValue);
+    if (!Number.isFinite(da)) return 0;
+
+    const maxDeg = Math.max(1, Number(maxAngle) || 82);
+    const clampedDa = Math.max(0, Math.min(maxDeg, da));
+    const ratio = 1 - (clampedDa / maxDeg);
+    return ratio > 0 ? maxRadius * ratio : 0;
+}
+
+// 左右それぞれの側方危険角度（DA）を取得（左右非対称時は isSymmetric=false を明示）
+function getSideDangerAngleInfo(side) {
+    const rightLevel = Math.max(1, Number(minRightNumber) || 1);
+    const leftLevel = Math.max(1, Number(minLeftNumber) || 1);
+    const isSymmetric = rightLevel === leftLevel;
+    const level = side === 'right' ? rightLevel : leftLevel;
+
+    const maxOutrigger = Math.max(1, Number(outriggerNumber) || 1);
+    const safeBoomCol = Math.max(0, Number(colVal2) || 0);
+
+    if (jibB === 1) {
+        const widthMm = typeof getOutriggerWidthMmByLevel === 'function'
+            ? getOutriggerWidthMmByLevel(level)
+            : null;
+        const widthRow = DAData?.[0] || [];
+        const jibBoomRow = DAData?.[2] || [];
+        const jibAngleRow = DAData?.[3] || [];
+        const daRow = DAData?.[getJibRowIndexForDA()] || [];
+        const boomLenM = (Number(document.getElementById('boom-length-slider')?.value) || 0) / 10;
+        const currentJibAngle = Number(document.getElementById('jib-slider')?.value) || 0;
+
+        if (widthMm !== null && Array.isArray(daRow)) {
+            const targetWidth = widthMm / 1000;
+            const widthCols = [];
+            for (let col = 1; col < widthRow.length; col++) {
+                const w = Number(widthRow[col]);
+                if (Number.isFinite(w) && Math.abs(w - targetWidth) < 1e-6) {
+                    widthCols.push(col);
+                }
+            }
+            const booms = widthCols.map(col => Number(jibBoomRow[col])).filter(Number.isFinite);
+            const matchedBoom = booms.filter(v => boomLenM <= v + 1e-6).sort((a, b) => a - b)[0]
+                ?? booms.sort((a, b) => b - a)[0];
+            const boomCols = widthCols.filter(col => Math.abs(Number(jibBoomRow[col]) - matchedBoom) < 1e-6);
+            const angles = boomCols
+                .map(col => ({ col, ang: Number(jibAngleRow[col]) }))
+                .filter(item => Number.isFinite(item.ang));
+            const geAngles = angles.filter(item => item.ang >= currentJibAngle - 1e-6).sort((a, b) => a.ang - b.ang);
+            const targetAngle = geAngles.length > 0 ? geAngles[0].ang : Math.max(...angles.map(item => item.ang));
+            const bestCol = angles.find(item => Math.abs(item.ang - targetAngle) < 1e-6)?.col ?? -1;
+            const rawDA = bestCol >= 0 ? Number(daRow?.[bestCol]) : NaN;
+            if (Number.isFinite(rawDA) && rawDA >= 0) {
+                return { da: rawDA, level, isSymmetric, source: 'table' };
+            }
+        }
+        return {
+            da: Number.isFinite(Number(DA)) && Number(DA) >= 0 ? Number(DA) : 0,
+            level,
+            isSymmetric,
+            source: 'fallback-jib'
+        };
+    }
+
+    const colIndex = (maxOutrigger - level) * BN + safeBoomCol + 1;
+    const rawCell = DAData?.[4]?.[colIndex];
+    const parsedDA = Number(rawCell);
+
+    // 空欄・非数値のときのみ同段数の先頭ブーム列（colVal2=0）を試し、それでも無ければ現在DAを使う
+    if (rawCell === '' || rawCell === null || rawCell === undefined || !Number.isFinite(parsedDA)) {
+        const sameLevelFirstBoomCol = (maxOutrigger - level) * BN + 1;
+        const fallbackCell = DAData?.[4]?.[sameLevelFirstBoomCol];
+        const fallbackDA = Number(fallbackCell);
+        if (fallbackCell !== '' && fallbackCell !== null && fallbackCell !== undefined && Number.isFinite(fallbackDA)) {
+            return { da: fallbackDA, level, isSymmetric, source: 'same-level-col0' };
+        }
+        return {
+            da: Number.isFinite(Number(DA)) ? Number(DA) : 0,
+            level,
+            isSymmetric,
+            source: 'current-DA'
+        };
+    }
+
+    return { da: Math.max(0, parsedDA), level, isSymmetric, source: 'table' };
+}
+
+// 左右側方扇（前方・後方吊りの範囲外）を #outrigger-overview-svg / #cabin-rotation-svg に描画
+function syncSideDangerSectors(frontHalf, rearHalf) {
+    const cx = 90;
+    const cy = 90;
+    const maxR = 64;
+
+    const fullFront = isFullCircleFrontActive();
+    const rightInfo = getSideDangerAngleInfo('right');
+    const leftInfo = getSideDangerAngleInfo('left');
+
+    const rightStart = frontHalf;
+    const rightEnd = 180 - rearHalf;
+    const hasRightSpan = !fullFront && rightEnd > rightStart + 0.01;
+    const rightRadius = (hasRightSpan && Number.isFinite(Number(rightInfo.da)))
+        ? convertDangerAngleToSectorRadius(rightInfo.da, maxR)
+        : 0;
+
+    const leftStart = 180 + rearHalf;
+    const leftEnd = 360 - frontHalf;
+    const hasLeftSpan = !fullFront && leftEnd > leftStart + 0.01;
+    const leftRadius = (hasLeftSpan && Number.isFinite(Number(leftInfo.da)))
+        ? convertDangerAngleToSectorRadius(leftInfo.da, maxR)
+        : 0;
+
+    const rightFillD = (hasRightSpan && rightRadius > 0)
+        ? describeSectorBetweenAngles(cx, cy, rightRadius, rightStart, rightEnd)
+        : '';
+    const rightArcD = (hasRightSpan && rightRadius > 0)
+        ? describeArcOnly(cx, cy, rightRadius, rightStart, rightEnd)
+        : '';
+
+    const leftFillD = (hasLeftSpan && leftRadius > 0)
+        ? describeSectorBetweenAngles(cx, cy, leftRadius, leftStart, leftEnd)
+        : '';
+    const leftArcD = (hasLeftSpan && leftRadius > 0)
+        ? describeArcOnly(cx, cy, leftRadius, leftStart, leftEnd)
+        : '';
+
+
+        if (!fullFront && hasLeftSpan && leftRadius <= 0) {
+        console.warn('[SIDE_DA_DEBUG] leftRadius <= 0', {
+            leftInfo,
+            minLeftNumber,
+            colVal2,
+            daRow4: DAData?.[4]
+        });
+    }
+
+        let lastSideGroup = null;
+
+    const svgTargets = [
+        document.getElementById('outrigger-overview-svg'),
+        document.getElementById('cabin-rotation-svg')
+    ];
+
+    svgTargets.forEach(svg => {
+        if (!svg) return;
+
+        let sideGroup = svg.querySelector('.side-danger-sector-layer');
+        if (!sideGroup) {
+            sideGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            sideGroup.setAttribute('class', 'side-danger-sector-layer');
+            sideGroup.style.pointerEvents = 'none';
+
+            const createPair = (prefix, fillColor, strokeColor) => {
+                const fillPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                fillPath.setAttribute('class', `side-danger-fill-${prefix}`);
+                fillPath.setAttribute('fill', fillColor);
+                fillPath.setAttribute('stroke', 'none');
+
+                const arcPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                arcPath.setAttribute('class', `side-danger-arc-${prefix}`);
+                arcPath.setAttribute('fill', 'none');
+                arcPath.setAttribute('stroke', strokeColor);
+                arcPath.setAttribute('stroke-width', '1.5');
+
+                sideGroup.appendChild(fillPath);
+                sideGroup.appendChild(arcPath);
+            };
+
+            createPair('right', 'rgba(46, 204, 113, 0.22)', 'rgba(46, 204, 113, 0.9)');
+            createPair('left', 'rgba(230, 126, 34, 0.22)', 'rgba(230, 126, 34, 0.9)');
+
+            const zoneGroup = svg.querySelector('.front-rear-zone-layer');
+            if (zoneGroup && zoneGroup.nextSibling) {
+                svg.insertBefore(sideGroup, zoneGroup.nextSibling);
+            } else {
+                svg.appendChild(sideGroup);
+            }
+        }
+
+        // 選択状態（.is-selected）に関わらず扇形レイヤーが前面に隠れないよう順序を維持
+        const vehicleGroup = svg.querySelector('#outrigger-vehicle-all-trigger');
+        if (vehicleGroup && sideGroup.parentNode === svg) {
+            svg.insertBefore(sideGroup, vehicleGroup);
+        }
+
+        const rightFillEl = sideGroup.querySelector('.side-danger-fill-right');
+        const rightArcEl = sideGroup.querySelector('.side-danger-arc-right');
+        const leftFillEl = sideGroup.querySelector('.side-danger-fill-left');
+        const leftArcEl = sideGroup.querySelector('.side-danger-arc-left');
+
+        const applyPathState = (el, d) => {
+            if (!el) return;
+            el.setAttribute('d', d);
+            el.style.display = d ? '' : 'none';
+            if (d) {
+                el.removeAttribute('visibility');
+                el.style.opacity = '';
+            }
+        };
+
+        applyPathState(rightFillEl, rightFillD);
+        applyPathState(rightArcEl, rightArcD);
+        applyPathState(leftFillEl, leftFillD);
+        applyPathState(leftArcEl, leftArcD);
+
+        if (svg.id === 'cabin-rotation-svg' && sideGroup.parentNode === svg) {
+            const pointerEl = svg.querySelector('#cabin-boom-pointer');
+            if (pointerEl) {
+                svg.insertBefore(sideGroup, pointerEl);
+            }
+        }
+
+
+
+        sideGroup.dataset.rightSymmetric = String(rightInfo.isSymmetric);
+        sideGroup.dataset.leftSymmetric = String(leftInfo.isSymmetric);
+        sideGroup.dataset.rightDa = String(rightInfo.da);
+        sideGroup.dataset.leftDa = String(leftInfo.da);
+        sideGroup.dataset.rightRadius = String(rightRadius.toFixed(2));
+        sideGroup.dataset.leftRadius = String(leftRadius.toFixed(2));
+        sideGroup.dataset.leftSideLevel = String(leftInfo.level);
+        sideGroup.dataset.rightSideLevel = String(rightInfo.level);
+        lastSideGroup = sideGroup;
+    });
+
+    if (lastSideGroup) {
+        window.__lastSideDangerDataset = { ...lastSideGroup.dataset };
+    }
+}
+
 // 中心角 centerDeg を中心に ±halfAngleDeg の扇形 SVG path を生成
 function describeSectorFromCenter(cx, cy, r, centerDeg, halfAngleDeg) {
     const half = Math.max(0, Number(halfAngleDeg) || 0);
@@ -2806,6 +3104,10 @@ function syncFrontRearZoneSectors() {
             rearEl.style.display = rearPathD ? '' : 'none';
         }
     });
+
+    const safeFrontHalf = Number.isFinite(frontHalf) ? frontHalf : 0;
+    const safeRearHalf  = Number.isFinite(rearHalf)  ? rearHalf  : 0;
+    syncSideDangerSectors(safeFrontHalf, safeRearHalf);
 }
 
 // モーダル下部の表示テキスト
@@ -4003,7 +4305,13 @@ function refreshAfterOutriggerChange() {
         }
     }
 
-
+// 【追加】対象：refreshAfterOutriggerChange 内の syncFrontRearZoneSectors() 呼び出し直後
+    if (typeof syncSideDangerSectors === 'function') {
+        const fullFront = typeof isFullCircleFrontActive === 'function' ? isFullCircleFrontActive() : false;
+        const frontHalf = fullFront ? 180 : Math.max(0, Number(FrontAngle) || 0);
+        const rearHalf  = fullFront ? 0   : Math.max(0, Number(RearAngle) || 0);
+        syncSideDangerSectors(frontHalf, rearHalf);
+    }
 
     
 }
