@@ -26,6 +26,9 @@ const craneMaster = {
         { id: "16t_G4", name: "16t (G4)" },
         { id: "16t_G5", name: "16t (G5)" },
         { id: "20t_G4", name: "20t (G4)" }
+    ],
+    "25t クラス": [
+        { id: "25t_MR", name: "25t MR" }
     ]
 };
 
@@ -68,7 +71,9 @@ document.getElementById('clear-cache-btn')?.addEventListener('click', () => {
 // sketch.js
 const BaseDataSheetUrls = {
     "KRM-13H-F2H": "https://script.google.com/macros/s/AKfycbzDnWVNkIFI0BTX_BpJAZxKEfPn2EVjZxovyBSEY2zEb7-gD3AOejB01Cl6y0G91k_t/exec",
-    "KRM13HF2H": "https://script.google.com/macros/s/AKfycbzDnWVNkIFI0BTX_BpJAZxKEfPn2EVjZxovyBSEY2zEb7-gD3AOejB01Cl6y0G91k_t/exec"
+    "KRM13HF2H": "https://script.google.com/macros/s/AKfycbzDnWVNkIFI0BTX_BpJAZxKEfPn2EVjZxovyBSEY2zEb7-gD3AOejB01Cl6y0G91k_t/exec",
+    "KRM-25H-F": "https://script.google.com/macros/s/AKfycbwearflOrdHxWo5mbj0oA1ZxxA9XGCrpiwnXNdq5fwnmfFx00Ayhs0jp7rBnXHLHZmEkQ/exec",
+    "KRM25HF": "https://script.google.com/macros/s/AKfycbwearflOrdHxWo5mbj0oA1ZxxA9XGCrpiwnXNdq5fwnmfFx00Ayhs0jp7rBnXHLHZmEkQ/exec"
 };
 
 // メモリ用キャッシュ
@@ -226,6 +231,26 @@ let hookMasterList = [];      // 製品情報 S〜U列 から取得するフッ�
 let selectedHookIndex = 0;    // 現在選択中のフックインデックス
 
 let wireCalcData = [];
+
+let presetValues = [];//ブームの格段
+
+let syncBoomPresetTicks = null;
+
+function applyBoomPresetValues(sheetData) {
+    if (!Array.isArray(sheetData)) return;
+    const boomCount = Number(sheetData?.[1]?.[15]) || 6;
+    const nextValues = sheetData
+        .slice(4, 4 + boomCount)
+        .map(row => Number(row?.[15]) / 100)
+        .filter(Number.isFinite);
+
+    if (nextValues.length > 0) {
+        presetValues = nextValues;
+    }
+    if (typeof syncBoomPresetTicks === 'function') {
+        syncBoomPresetTicks(presetValues);
+    }
+}
 
 // 製品情報 B34（0-indexed: row 33, col 1）から掛け数候補を取得（例: "4,8" -> [4, 8]）
 function loadWirePartsFromBaseData(sheetData) {
@@ -1443,6 +1468,7 @@ try {
 
    BaseData = data["製品情報"];
    swapProductInfoF3toF6(BaseData);
+   applyBoomPresetValues(BaseData);
    loadWirePartsFromBaseData(BaseData); // ★ B34から掛け数を読み込み
    loadHooksFromBaseData(BaseData);     // ★ S〜U列からフックを読み込み
    syncBoomHookButton();
@@ -3584,7 +3610,11 @@ function openBoomDialog() {
     const trackBg = document.querySelector('.boom-track-bg');
     const jibsubmain = document.querySelector('.jib-submain');
 
-    const presetValues = [53, 90.4, 127.8, 165.2, 202.6, 240];//仮
+
+    const boomCount = Number(BaseData?.[1]?.[15]) || 6;
+    presetValues = Array.isArray(BaseData) && BaseData.length > 0
+        ? BaseData.slice(4, 4 + boomCount).map(row => Number(row?.[15]) / 100).filter(Number.isFinite)
+        : [];
 
 
 function updateBoomFill() {
@@ -3690,6 +3720,14 @@ let isUpdatingUI = false;
 
     // 目盛り生成と初期化
     generatePresetTicks(presetValues);
+
+    syncBoomPresetTicks = (values) => {
+        generatePresetTicks(values);
+        updateBoomFill();
+        if (lengthSlider) {
+            updateLengthUI(lengthSlider.value);
+        }
+    };
 
     if (lengthSlider) {
     lengthSlider.addEventListener('input', (e) => {

@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>KRM-25H-F</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+   
+
+<button type="button" id="dayORnight" class="dayORnight">昼夜</button>
+
+    <div class="app-container">
+
+      <div class="main-workspace">
+      
+
+
+            
+        <aside class="control-panel">
+
+
+    
+    <div id="sidebar" class="collapsed">
+        <div class="container">
+             <h1 class="page-title">KRM-25H-F</h1>
+            <h2 class="panel-section">設定・操作</h2>
+
+          <div id="boom-trigger" class="angle-panel-click-area">
+            <div class="panel-title">ブーム長<span id="boom-length-val" class="panel-val"></span>
+          </div>
+          
+             <div class="panel-title">ブーム角度
+            <span id="angle-val" class="panel-val">0</span></div>
+        </div>
+
+        <br>
+<div id="jib-trigger" class="sidebar-jib-trigger">
+                <div class="panel-title">ジブ長
+                <span id="jib-length-val" class="panel-val"></span></div>
+                <div class="panel-title">ジブ角度
+                <span id="jib-angle-val" class="panel-val"></span></div>
+            </div>
+
+             <br>
+            <div id="outrigger-sidebar-trigger" class="sidebar-outrigger-trigger">
+                <div class="panel-title">アウトリガー長</div>
+                <div class="sidebar-outrigger-stage" aria-hidden="true">
+                    <button type="button" class="outrigger-side-btn side-top" data-side="top" tabindex="-1">前</button>
+                    <button type="button" class="outrigger-side-btn side-bottom" data-side="bottom" tabindex="-1">後</button>
+                    <button type="button" class="outrigger-side-btn side-left" data-side="left" tabindex="-1">左</button>
+                    <button type="button" class="outrigger-side-btn side-right" data-side="right" tabindex="-1">右</button>
+
+                    <svg id="sidebar-outrigger-overview-svg" class="cabin-rotation-svg" viewBox="0 0 180 180">
+                        <circle cx="90" cy="90" r="64" fill="#181c20" stroke="#4a5562" stroke-width="2" />
+                        <line x1="90" y1="18" x2="90" y2="30" stroke="#8895a5" stroke-width="2" />
+                        <line x1="162" y1="90" x2="150" y2="90" stroke="#8895a5" stroke-width="2" />
+                        <line x1="90" y1="162" x2="90" y2="150" stroke="#8895a5" stroke-width="2" />
+                        <line x1="18" y1="90" x2="30" y2="90" stroke="#8895a5" stroke-width="2" />
+
+                        <g class="outrigger-vehicle-hit">
+                            <rect id="sidebar-outrigger-body" x="74" y="62" width="32" height="56" rx="6" fill="#2b3138" stroke="#8895a5" stroke-width="1.5" />
+                            <text x="90" y="93" fill="#cfd6dd" font-size="9" font-weight="bold" text-anchor="middle"></text>
+                        </g>
+
+                        <g data-overview-group="fl">
+                            <line data-overview-arm="fl" x1="76" y1="70" x2="46" y2="70" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
+                            <rect data-overview-pad="fl" x="40" y="64" width="12" height="12" rx="2" fill="#e67e22" />
+                        </g>
+                        <g data-overview-group="fr">
+                            <line data-overview-arm="fr" x1="104" y1="70" x2="134" y2="70" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
+                            <rect data-overview-pad="fr" x="128" y="64" width="12" height="12" rx="2" fill="#2ecc71" />
+                        </g>
+                        <g data-overview-group="rl">
+                            <line data-overview-arm="rl" x1="76" y1="110" x2="46" y2="110" stroke="#e67e22" stroke-width="4" stroke-linecap="round" />
+                            <rect data-overview-pad="rl" x="40" y="104" width="12" height="12" rx="2" fill="#e67e22" />
+                        </g>
+                        <g data-overview-group="rr">
+                            <line data-overview-arm="rr" x1="104" y1="110" x2="134" y2="110" stroke="#2ecc71" stroke-width="4" stroke-linecap="round" />
+                            <rect data-overview-pad="rr" x="128" y="104" width="12" height="12" rx="2" fill="#2ecc71" />
+                        </g>
+                    </svg>
+
+                    <div class="outrigger-rotation-overlay">
+                        <svg class="cabin-rotation-svg" viewBox="0 0 180 180">
+                            <line id="sidebar-overlay-cabin-boom-pointer" x1="90" y1="108" x2="90" y2="26" stroke="#f39c12" stroke-width="4" stroke-linecap="round" />
+                            <circle id="sidebar-overlay-cabin-boom-tip" cx="90" cy="26" r="6" fill="#fff" stroke="#f39c12" stroke-width="2.5" />
+                        </svg>
+                        <span id="sidebar-outrigger-overlay-deg" class="outrigger-overlay-badge">0°</span>
+                    </div>
+                </div>
+            </div>
+                        </div>
+
+
+           
+            </aside>
+
+   <div id="canvas-container">
+ <button id="toggle-sidebar-btn" onclick="toggleSidebar()" title="パネルの折りたたみ">▶クレーン</button>
+        <main class="chart-container">
+            <div class="canvas-wrapper">
+                <svg id="crane-chart" viewBox="0 0 0 0">
+                    <g class="grid-lines">
+                        </g>
+
+                   <!-- 縦線（グリッド線）を入れるグループ -->
+                    <g id="grid-lines-x"></g>
+                    <!-- X軸ラベルを入れるグループ -->
+                    <g class="axis-labels-x" id="axis-labels-x" fill="#fff" font-size="12" text-anchor="middle"></g>
+
+                    <!-- 縦線（グリッド線）を入れるグループ -->
+                    <g id="grid-lines-y"></g>
+                    <!-- Y軸ラベルを入れるグループ -->
+                    <g class="axis-labels-y" id="axis-labels-y" fill="#fff" font-size="12" text-anchor="middle"></g>
+
+                    
+                     <!-- ブームのグループ -->
+                    <g id="boom"></g>
+                    <g id="edge"></g>
+                    <g id="head"></g>
+                    <g id="hook"></g>
+                    <g id="jib"></g>
+                    <g id="jibHead"></g>
+                    <g id="TensionRod"></g>
+                    <g id="DerrickHydraulicCylinderBOX"></g>
+                    <g id="DerrickHydraulicCylinderF"></g>
+                    <g id="DerrickHydraulicCylinderT"></g>
+                    
+
+                <!---フートピン --->
+                     <circle id="footpin-point" cx="-13.2" cy="334.2" r="1" fill="#f00" />
+
+
+<g id="body" transform="translate(0, 360)">
+    <!-- エンジンルーム（エンジンカバー） -->
+    <rect id="engine-room" x="-25" y="-19.7" width="15.4338" height="19.7" fill="#3b424a" stroke="#7a8694" stroke-width="0.4" />
+
+
+
+  
+  <!-- 2. 奥側アウトリガー（パワートレインより前、タイヤより奥） -->
+    <g id="outriggers-rear-left"></g>
+    <g id="outriggers-rear-right"></g>
+    
+    <!-- 3. タイヤ -->
+    <g class="Tire">
+        <circle id="rear-tire" cx="-14.25" fill="#222" />
+        <circle id="front-tire" cx="13.25" fill="#222" />
+    </g>
+
+    <!-- 4. 手前側アウトリガー（タイヤより前） -->
+    <g id="outriggers-front-left"></g>
+    <g id="outriggers-front-right"></g>
+
+    <!-- 1. パワートレイン リア -->
+     <rect id="power-train-rear" x="-32.2" y="-13.15" width="60" height="5" fill="#555" />
+
+    <!-- キャビン -->
+    <rect id="Cabin" x="-10" y="-29.5238" width="20" height="15.1738" fill="#f39c12" />
+</g>
+
+
+                   
+
+
+<!--- チェックポイント --->
+<circle id="check-point" cx="-5.8238" cy="281" r="0.3" fill="#fff" />
+<line id="check-line" x1="0" y1="360" x2="0" y2="0" stroke="#ff0000" stroke-width="0.3" />
+                   
+                </svg>
+            </div>
+          
+            
+            
+           
+
+
+
+        </main>
+</div>
+         </div>
+
+              <button id="clear-cache-btn">スプレッドシートを更新した</button>
+     <input type="range" id="cabin-slider" step="0.01" min="0" max="359.99" value="90">
+               
+
+<footer class="info-panel-bottom">
+        <div class="info-box">
+    <div class="info-label">定格荷重</div>
+    <button type="button" id="rating-limit-badge" class="limit-badge rating-limit-trigger" aria-label="定格荷重の％制限を変更">100%</button>
+    <div class="info-value" id="Max-weight"></div><span class="info-unit">ton</span>
+    <div class="hook-sub-info">
+        フック：本
+    </div>
+</div>
+
+
+
+<!-- ％制限モーダル -->
+<dialog id="rating-limit-dialog" class="rating-limit-modal">
+  <form method="dialog" id="rating-limit-form">
+    <div class="rating-limit-header">
+      <h3>定格荷重の％制限</h3>
+      <button type="button" id="rating-limit-close-btn" class="rating-limit-close-btn" aria-label="閉じる">&times;</button>
+    </div>
+    <div class="preset-group">
+      <button type="button" data-preset="100">100%</button>
+      <button type="button" data-preset="90">90%</button>
+      <button type="button" data-preset="80">80%</button>
+      <button type="button" data-preset="75">75%</button>
+    </div>
+    <label class="rating-limit-input-row">
+      <span>自由入力（%）</span>
+      <input type="number" id="rating-limit-input" min="1" max="100" step="0.1" value="100" />
+    </label>
+    <div class="dialog-actions">
+      <button type="submit" id="rating-limit-apply">適用</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- カウンターウェイト設定モーダル -->
+<dialog id="counterweight-dialog" class="rating-limit-modal cw-modal">
+  <form method="dialog" id="counterweight-form">
+    <div class="rating-limit-header">
+      <h3>カウンターウェイト設定</h3>
+      <button type="button" id="counterweight-close-btn" class="rating-limit-close-btn" aria-label="閉じる">&times;</button>
+    </div>
+    <div class="cw-select-row">
+      <label for="counterweight-select">CW選択</label>
+      <select id="counterweight-select">
+        <option value="0">CWなし</option>
+      </select>
+    </div>
+    <div class="dialog-actions">
+      <button type="submit" id="counterweight-apply">適用</button>
+    </div>
+  </form>
+</dialog>
+        
+        <div class="info-box">
+            <div class="info-label">作業半径</div>
+            <div class="info-value" id="working-radius"></div><span class="info-unit">  m</span>
+        </div>
+
+        <div class="info-box">
+            <div class="info-label">地上揚程</div>
+            <div class="info-value" id="lift-height-display"></div><span class="info-unit">m</span>
+        </div>
+    </footer>
+
+   
+    </div>
+
+
+
+
+
+
+       
+
+           
+
+
+
+
+
+
+
+
+
+
+
+
+<dialog id="boom-angle-dialog" class="popup-window">
+    <!-- 最上部のドラッグヘッダーを兼ねたタブバー -->
+    <div id="boom-angle-dialog-header" class="dialog-tabs popup-header">
+        <div class="tabs-group">
+            <button type="button" class="tab-btn active" data-tab="tab-boom">ブーム設定</button>
+            <button type="button" class="tab-btn" data-tab="tab-jib">ジブ設定</button>
+        </div>
+        <div class="header-controls">
+            <button type="button" id="pin-boom-angle-dialog" class="pin-btn">📌</button>
+            <button type="button" id="close-boom-angle-dialog" class="close-btn">&times;</button>
+        </div>
+    </div>
+
+<!-- ダイアログコンテンツ本体 -->
+<div class="dialog-body">
+    <div id="tab-boom" class="tab-content active">
+        <div class="boom-top-controls">
+            <button type="button" id="counterweight-button" class="cw-btn">CWなし</button>
+            <input type="button" id="specail-boom-button" value="特殊伸縮" class="toggle-btn">
+        </div>
+    <div class="popup-body"> 
+        <button type="button" id="boom-hook-trigger" class="boom-hook-trigger" aria-label="フック・掛け数設定">
+        <span id="boom-hook-icon" class="boom-hook-icon"></span>
+        <span id="boom-hook-caption" class="boom-hook-caption">1本</span>
+    </button>
+        <div class="arc-slider-container">
+            <!-- 円弧スライダー描画用SVG -->
+            <svg id="arc-slider-svg" viewBox="0 0 200 200" width="200" height="200">
+                <!-- 1. 全体可動域（背景：グレー） -->
+                <path id="arc-bg" class="arc-path arc-bg" />
+                <path id="arc-shadow-line" stroke="#000" stroke-width="16" stroke-linecap="round" fill="none" />
+                <path id="arc-active" class="arc-path arc-active" />
+                <path id="arc-shadow-box" stroke="#000" stroke-width="16" stroke-linecap="butt" fill="none" />
+                <path id="arc-danger" class="arc-path arc-danger" />
+                <path id="arc-danger-edge" class="arc-path arc-danger-edge" />
+                <path id="arc-attention" class="arc-path arc-attention" />
+                <path id="arc-active-edge" class="arc-path arc-active-edge" />
+                
+                <!-- 4. ドラッグ用つまみ（ハンドル） -->
+                <circle id="arc-handle" r="10" class="arc-handle" />
+                <!-- 5. 中央の角度数値テキスト -->
+                <text x="100" y="110" text-anchor="middle" class="arc-text-val">
+                    <tspan id="arc-angle-text"></tspan>°
+                </text>
+            </svg>
+            </div>
+             <span class="length-val-display"><span id="popup-length-val"></span> m</span>
+
+            
+           
+            <!-- スライダーと点を配置するラッパー -->
+            <div class="range-wrapper">
+                <div class="boom-root-slider"></div>
+                <div class="boom-track-bg"></div>
+                    <input type="range" id="boom-length-slider" step="0.01">
+                <!-- ★規定位置の点（クリッカブルな目盛り） -->
+                <div id="preset-ticks" class="preset-ticks"></div>
+            </div>
+           <input type="range" id="boom-slider" step="0.01" value="0" style="display:none;">
+        </div>
+    </div>
+    
+
+
+
+
+        
+
+
+
+
+        
+<!-- ジブ設定 -->
+<div id="tab-jib" class="tab-content">
+    <div class="jib-popup-body">
+        <!-- ★追加: SLジブ判定表示 & フック型ボタン群 -->
+        <div class="jib-header-controls" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+            <span id="sl-jib-type-display" class="sl-jib-badge">ジブ種別: 読込中</span>
+            <div id="jib-hook-buttons" class="jib-hook-buttons" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+        </div>
+
+        <div class="jib-arc-slider-container">
+            <!-- 円弧スライダー描画用SVG -->
+            <svg id="jib-arc-slider-svg" viewBox="0 0 200 200" width="200" height="200">
+                <path id="jib-arc-bg" class="jib-arc-path jib-arc-bg" />
+                <path id="jib-arc-shadow-line" stroke="#000" stroke-width="16" stroke-linecap="round" fill="none" />
+                <path id="jib-arc-active" class="jib-arc-path jib-arc-active" />
+                <path id="jib-arc-shadow-box" stroke="#000" stroke-width="16" stroke-linecap="butt" fill="none" />
+                <circle id="jib-arc-handle" r="10" class="jib-arc-handle" />
+                <text x="100" y="110" text-anchor="middle" class="jib-arc-text-val">
+                    <tspan id="jib-arc-angle-text"></tspan>°
+                </text>
+            </svg>
+            <input type="range" id="jib-slider" step="0.01" value="5" style="display:none;">
+        </div>
+
+        <div class="jib-range-wrapper">
+            <div class="jib-root-slider"></div>
+            <div class="jib-track-bg"></div>
+            <div class="jib-tention-shadow"></div>
+            <div class="jib-submain-shadow"></div>
+            <div class="jib-main-shadow"></div>
+            <div class="jib-tention"></div>
+            <div class="jib-submain"></div>
+            <div class="jib-main"></div>
+            <input type="range" id="jib-length-slider" step="0.01">
+            <div id="jib-preset-ticks" class="jib-preset-ticks"></div>
+        </div>
+    </div>
+</div>
+    
+
+
+    </div>
+</dialog>
+    
+
+
+
+
+
+<!-- アウトリガー設定用ダイアログ -->
+<dialog id="outrigger-dialog" class="popup-window">
+    <div class="popup-header">
+        <span>アウトリガー張出設定</span>
+        <div class="header-controls">
+            <button type="button" class="pin-btn" title="位置を固定">📌</button>
+            <button type="button" class="close-btn" id="outrigger-close-btn">&times;</button>
+        </div>
+    </div>
+    <div class="popup-body">
+   
+
+        <!-- 張り出し状態をスライダー化 -->
+        <div class="outrigger-setting-row outrigger-slider-row">
+            <div class="outrigger-slider-header">
+                <label for="outrigger-slider">張り出し状態:</label>
+                <span id="outrigger-slider-label">未選択</span>
+            </div>
+            <input type="range" id="outrigger-slider" min="1" max="3" step="1" value="1">
+            <div id="outrigger-slider-ticks" class="outrigger-slider-ticks"></div>
+        </div>
+    </div>
+</dialog>
+
+<!-- フック重量・ワイヤー掛け数設定用ダイアログ -->
+<dialog id="hook-setting-dialog" class="popup-window">
+    <div id="hook-setting-dialog-header" class="popup-header">
+        <span>フック・掛け数設定</span>
+        <div class="header-controls">
+            <button type="button" class="pin-btn" title="位置を固定">📌</button>
+            <button type="button" id="hook-setting-close-btn" class="close-btn">&times;</button>
+        </div>
+    </div>
+    <div class="popup-body hook-dialog-body">
+        <div class="hook-setting-row">
+            <label for="hook-type-select">フック種類</label>
+            <div class="hook-select-with-unit">
+                <select id="hook-type-select"></select>
+                <span class="hook-unit">t</span>
+            </div>
+        </div>
+
+        <div class="hook-setting-row">
+            <span>フック重量</span>
+            <span id="hook-weight-value">0 kg</span>
+        </div>
+
+        <div class="hook-setting-row">
+            <label for="wire-parts-select">ワイヤー掛け数</label>
+            <div class="hook-select-with-unit">
+                <select id="wire-parts-select">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="4">4</option>
+                    <option value="6">6</option>
+                    <option value="8">8</option>
+                    <option value="10">10</option>
+                    <option value="12">12</option>
+                </select>
+                <span class="hook-unit">本</span>
+            </div>
+        </div>
+    </div>
+</dialog>
+
+    <script src="sketch.js"></script>
+    <script>
+      window.onload = function() {
+        const params = new URLSearchParams(window.location.search);
+        const model = params.get('model');
+        if(model) {
+     
+            loadCraneBaseData(model);
+        }
+      };
+    </script>
+</body>
+</html>
