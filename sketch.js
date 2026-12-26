@@ -5444,6 +5444,12 @@ function captureCarrierBase() {
     };
 }
 
+function syncBodyGroundTransform(groundY) {
+    const bodyEl = document.getElementById('body');
+    if (!bodyEl || !Number.isFinite(groundY)) return;
+    bodyEl.setAttribute('transform', `translate(0, ${groundY*2})`);
+}
+
 function updateCarrierTurnProjection(angleDeg) {
     if (!carrierBase) captureCarrierBase();
     if (!carrierBase) return;
