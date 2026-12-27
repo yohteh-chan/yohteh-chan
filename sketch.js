@@ -5447,7 +5447,8 @@ function captureCarrierBase() {
 function syncBodyGroundTransform(groundY) {
     const bodyEl = document.getElementById('body');
     if (!bodyEl || !Number.isFinite(groundY)) return;
-    bodyEl.setAttribute('transform', `translate(0, ${groundY*2})`);
+    const targetY = typeof getChartGroundY === 'function' ? getChartGroundY() : groundY;
+    bodyEl.setAttribute('transform', `translate(0, ${targetY})`);
 }
 
 function updateCarrierTurnProjection(angleDeg) {
@@ -5855,6 +5856,36 @@ function getOutriggerCenterXBySide(side, options = {}) {
     return dirSign * (baseCx + spanX * ratio);
 }
 
+function getOutriggerTotalHeight(lengths, fallback = 6.5) {
+    if (!Array.isArray(lengths) || lengths.length === 0) return fallback;
+    const sum = lengths
+        .slice(0, 3)
+        .reduce((acc, h) => acc + (Number.isFinite(Number(h)) ? Number(h) : 0), 0);
+    return sum > 0 ? sum : fallback;
+}
+
+function getUnifiedOutriggerStartY(sheetData, scaleDivisor = 100, options = {}) {
+    if (Number.isFinite(options.startY)) {
+        return options.startY;
+    }
+    const sheet = sheetData ?? DDData;
+    const colS = 18; // S列
+    const rawHeight = Number(sheet?.[3]?.[colS]);
+    const baseHeight = (Number.isFinite(rawHeight) && rawHeight > 0) ? rawHeight / scaleDivisor : 6.5;
+    const legHeight = Number.isFinite(Number(options.totalHeight)) && Number(options.totalHeight) > 0
+        ? Number(options.totalHeight)
+        : baseHeight;
+
+    const tireEl = document.getElementById('rear-tire') || document.getElementById('front-tire');
+    const tireCy = Number(tireEl?.getAttribute('cy'));
+    const tireR = Number(tireEl?.getAttribute('r'));
+    if (Number.isFinite(tireCy) && Number.isFinite(tireR) && tireR > 0) {
+        const groundLocalY = tireCy + tireR;
+        return groundLocalY - legHeight;
+    }
+    return -legHeight;
+}
+
 function getTurnBand(angleDeg) {
     const normAngle = (((Number(angleDeg) || 0) % 360) + 360) % 360;
     const isSide90Band  = normAngle >= 45  && normAngle <= 135;
@@ -5896,9 +5927,11 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
         return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
     };
 
-    const lengths = [val(17, 6.1), val(20, 1.8), val(4, 6.5), val(34, 0.1)];
-    const widths  = [val(16, 1.12), val(21, 2.01), val(3, 0.8), val(11, 3.5)];
-    const startY  = options.startY ?? -14.5;
+    const lengths = options.lengths ?? [val(2, 1.5), val(3, 1.0), val(4, 4.0)];
+    const widths  = options.widths  ?? [val(5, 1.8), val(6, 1.4), val(7, 1.0)];
+
+    const totalHeight = getOutriggerTotalHeight(lengths, lengths[2]);
+    const startY  = getUnifiedOutriggerStartY(sheet, div, { ...options, totalHeight });
 
     const drawOrder = isSide90Band
         ? ['rear', 'front']
@@ -6045,9 +6078,11 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
         return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
     };
 
-    const lengths = [val(17, 6.1), val(20, 1.8), val(4, 6.5), val(34, 0.1)];
-    const widths  = [val(16, 1.12), val(21, 2.01), val(3, 0.8), val(11, 3.5)];
-    const startY  = options.startY ?? -14.5;
+    const lengths = options.lengths ?? [val(2, 1.5), val(3, 1.0), val(4, 4.0)];
+    const widths  = options.widths  ?? [val(5, 1.8), val(6, 1.4), val(7, 1.0)];
+    
+    const totalHeight = getOutriggerTotalHeight(lengths, lengths[2]);
+    const startY  = getUnifiedOutriggerStartY(sheet, div, { ...options, totalHeight });
 
     // 緑（右）と反対の前後描画順
     const drawOrder = isSide270Band
@@ -6195,11 +6230,6 @@ function runOutriggerDebug() {
     debugFixedOutrigger();
 }
 
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', runOutriggerDebug);
-} else {
-    runOutriggerDebug();
-}
 
 function getOutriggerBandOpacity(side, angleDeg, options = {}) {
     const { isSide90Band, isSide270Band, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
