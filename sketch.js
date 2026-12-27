@@ -2164,6 +2164,7 @@ if(lengthSlider){
             for (let i = 1; i <= jibNumber; i++) {
                 const len = i === 1 ? window[`jib${i}th`] : jibLen;
                 if (jibLines[i] && len) {
+                    jibLines[i].style.display = ''; 
                     setLine(jibLines[i], length, length + len * cosA, jibShift, jibShift + len * sinA);
                 }
             }
@@ -2182,12 +2183,28 @@ if(lengthSlider){
             const HeadHalf = 7.54 / 2;
             const tensionY = HeadHalf - jibLine1thY * 0.5;
 
+            // ★ 修正: 格納時は 1本目（メインジブ）のみを表示し、2本目以降は非表示または重ねる
             for (let i = 1; i <= jibNumber; i++) {
                 if (!jibLines[i]) continue;
-                setAttrs(jibLines[i], { 'x1': BaseBoom1, 'x2': jibTipX, 'y1': HeadHalf, 'y2': HeadHalf });
+                if (i === 1) {
+                    setAttrs(jibLines[i], {
+                        'x1': BaseBoom1,
+                        'x2': jibTipX,
+                        'y1': HeadHalf,
+                        'y2': HeadHalf,
+                        'stroke-width': jibLine1thY
+                    });
+                    jibLines[i].style.display = '';
+                } else {
+                    // 2本目以降のジブ線（サブジブ）を格納時は隠す
+                    jibLines[i].style.display = 'none';
+                }
             }
 
+            setAttrs(jibHeadLine, { 'stroke-width': jibHeadY });
             setLine(jibHeadLine, jibTipX, jibHeadTipX, HeadHalf, HeadHalf);
+
+            setAttrs(TensionRodLine, { 'stroke-width': TenshionRodR });
             setLine(TensionRodLine, BaseBoom1, jibHeadTipX, tensionY, tensionY);
         }
 
@@ -5912,6 +5929,10 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
     const otherFront     = document.getElementById('outriggers-front-left');
     if (!svg || !backContainer || !frontContainer) return null;
 
+    if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
+        return { backContainer, frontContainer };
+    }
+
     backContainer.innerHTML = '';
     frontContainer.innerHTML = '';
 
@@ -5975,14 +5996,18 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
         }
 
         // ★ 1. 車体側面〜アウトリガー中心を結ぶビーム（張り出し梁）
+        const ptY = Number(ptEl?.getAttribute('y'));
+        const ptH = Number(ptEl?.getAttribute('height'));
+        const bodyBottomY = (Number.isFinite(ptY) && Number.isFinite(ptH)) ? (ptY + ptH) : startY;
+        const beamH = Math.max(1.2, (lengths[1] || 0.8));
+        const beamY = isFrontRearBand
+            ? Math.min(startY, bodyBottomY) + beamH * 0.25
+            : startY + Math.max(0, (lengths[0] || 0) * 0.35);
 
-      
         if (!isFrontRearBand) {
             const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
             const beamX = Math.min(rootX, cx);
             const beamW = Math.max(0.2, Math.abs(cx - rootX));
-            const beamH = Math.max(1.2, (lengths[1] || 0.8));
-            const beamY = startY + lengths[2] - beamH / 2;
 
             const beamEl = document.createElementNS(svgNs, 'rect');
             beamEl.setAttribute('class', 'outrigger-beam');
@@ -5995,6 +6020,7 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
             beamEl.setAttribute('stroke-width', '0');
             group.appendChild(beamEl);
         }
+
         // 2. 既存のアウトリガー本体矩形群
         let y = startY;
         lengths.forEach((h, i) => {
@@ -6027,21 +6053,21 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
         targetContainer.appendChild(group);
 
         const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : 0.175;
-const padOuterX = cx + dirSign * padOverhangM;
-const padX = Math.min(cx, padOuterX);
-const padW = Math.max(0.05, Math.abs(padOuterX - cx));
-const padY = startY + lengths[2] - Math.max(0.4, (lengths[1] || 0.8) * 0.5);
-const padH = Math.max(0.8, (lengths[1] || 0.8));
+        const padOuterX = cx + dirSign * padOverhangM;
+        const padX = Math.min(cx, padOuterX);
+        const padW = Math.max(0.05, Math.abs(padOuterX - cx));
+        const padY = beamY;
+        const padH = beamH;
 
-const padEl = document.createElementNS(svgNs, 'rect');
-padEl.setAttribute('class', 'outrigger-pad-extension');
-padEl.setAttribute('x', String(padX));
-padEl.setAttribute('y', String(padY));
-padEl.setAttribute('width', String(padW));
-padEl.setAttribute('height', String(padH));
-padEl.setAttribute('rx', '0.05');
-padEl.setAttribute('fill', '#f39c12');
-group.appendChild(padEl);
+        const padEl = document.createElementNS(svgNs, 'rect');
+        padEl.setAttribute('class', 'outrigger-pad-extension');
+        padEl.setAttribute('x', String(padX));
+        padEl.setAttribute('y', String(padY));
+        padEl.setAttribute('width', String(padW));
+        padEl.setAttribute('height', String(padH));
+        padEl.setAttribute('rx', '0.05');
+        padEl.setAttribute('fill', '#f39c12');
+        group.appendChild(padEl);
     });
 
     return { backContainer, frontContainer };
@@ -6058,9 +6084,14 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
     return { backContainer, frontContainer };
 }
 
+    // 【書換】対象：`drawLeftOutrigger` 関数先頭〜`backContainer` 宣言付近
     const backContainer  = document.getElementById('outriggers-rear-left');
     const frontContainer = document.getElementById('outriggers-front-left');
     if (!svg || !backContainer || !frontContainer) return null;
+
+    if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
+        return { backContainer, frontContainer };
+    }
 
     backContainer.innerHTML = '';
     frontContainer.innerHTML = '';
@@ -6129,12 +6160,19 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
             group.setAttribute('opacity', String(bandOpacity));
         }
 
-       if (!isFrontRearBand) {
+       
+        const ptY = Number(ptEl?.getAttribute('y'));
+        const ptH = Number(ptEl?.getAttribute('height'));
+        const bodyBottomY = (Number.isFinite(ptY) && Number.isFinite(ptH)) ? (ptY + ptH) : startY;
+        const beamH = Math.max(1.2, (lengths[1] || 0.8));
+        const beamY = isFrontRearBand
+            ? Math.min(startY, bodyBottomY) + beamH * 0.25
+            : startY + Math.max(0, (lengths[0] || 0) * 0.35);
+
+        if (!isFrontRearBand) {
             const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
             const beamX = Math.min(rootX, cx);
             const beamW = Math.max(0.2, Math.abs(cx - rootX));
-            const beamH = Math.max(1.2, (lengths[1] || 0.8));
-            const beamY = startY + lengths[2] - beamH / 2;
 
             const beamEl = document.createElementNS(svgNs, 'rect');
             beamEl.setAttribute('class', 'outrigger-beam');
@@ -6146,53 +6184,53 @@ if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
             beamEl.setAttribute('fill', '#f39c12');
             beamEl.setAttribute('stroke-width', '0');
             group.appendChild(beamEl);
+
+            let y = startY;
+            lengths.forEach((h, i) => {
+                const w = widths[i];
+                const el = document.createElementNS(svgNs, 'rect');
+                el.setAttribute('x', String(cx - w / 2));
+                el.setAttribute('y', String(y));
+                el.setAttribute('width', String(w));
+                el.setAttribute('height', String(h));
+                el.setAttribute('fill', i === 2 ? '#94a3b8' : '#f39c12');
+                group.appendChild(el);
+                y += h;
+            });
+
+            const topWidth = widths[0];
+            const bandOffsetY = options.bandOffsetY ?? (lengths[0] * 0.14);
+            const bandHeight = options.bandHeight ?? Math.max(0.4, lengths[0] * 0.2);
+            const bandY = startY + bandOffsetY;
+
+            const orangeBand = document.createElementNS(svgNs, 'rect');
+            orangeBand.setAttribute('class', 'outrigger-top-band');
+            orangeBand.setAttribute('x', String(cx - topWidth / 2));
+            orangeBand.setAttribute('y', String(bandY));
+            orangeBand.setAttribute('width', String(topWidth));
+            orangeBand.setAttribute('height', String(bandHeight));
+            orangeBand.setAttribute('fill', '#ea580c'); // オレンジ系バンド
+            group.appendChild(orangeBand);
         }
 
-        let y = startY;
-        lengths.forEach((h, i) => {
-            const w = widths[i];
-            const el = document.createElementNS(svgNs, 'rect');
-            el.setAttribute('x', String(cx - w / 2));
-            el.setAttribute('y', String(y));
-            el.setAttribute('width', String(w));
-            el.setAttribute('height', String(h));
-            el.setAttribute('fill', i === 2 ? '#94a3b8' : '#f39c12');
-            group.appendChild(el);
-            y += h;
-        });
+        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : 0.175;
+        const padOuterX = cx + dirSign * padOverhangM;
+        const padX = Math.min(cx, padOuterX);
+        const padW = Math.max(0.05, Math.abs(padOuterX - cx));
+        const padY = beamY;
+        const padH = beamH;
 
-        const topWidth = widths[0];
-        const bandOffsetY = options.bandOffsetY ?? (lengths[0] * 0.14);
-        const bandHeight = options.bandHeight ?? Math.max(0.4, lengths[0] * 0.2);
-        const bandY = startY + bandOffsetY;
-
-        const orangeBand = document.createElementNS(svgNs, 'rect');
-        orangeBand.setAttribute('class', 'outrigger-top-band');
-        orangeBand.setAttribute('x', String(cx - topWidth / 2));
-        orangeBand.setAttribute('y', String(bandY));
-        orangeBand.setAttribute('width', String(topWidth));
-        orangeBand.setAttribute('height', String(bandHeight));
-        orangeBand.setAttribute('fill', '#ea580c'); // オレンジ系バンド
-        group.appendChild(orangeBand);
+        const padEl = document.createElementNS(svgNs, 'rect');
+        padEl.setAttribute('class', 'outrigger-pad-extension');
+        padEl.setAttribute('x', String(padX));
+        padEl.setAttribute('y', String(padY));
+        padEl.setAttribute('width', String(padW));
+        padEl.setAttribute('height', String(padH));
+        padEl.setAttribute('rx', '0.05');
+        padEl.setAttribute('fill', '#f39c12');
+        group.appendChild(padEl);
 
         targetContainer.appendChild(group);
-
-        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : 0.175;
-const padOuterX = cx + dirSign * padOverhangM;
-const padX = Math.min(cx, padOuterX);
-const padW = Math.max(0.05, Math.abs(padOuterX - cx));
-const padY = startY + lengths[2] - Math.max(0.4, (lengths[1] || 0.8) * 0.5);
-const padH = Math.max(0.8, (lengths[1] || 0.8));
-
-const padEl = document.createElementNS(svgNs, 'rect');
-padEl.setAttribute('class', 'outrigger-pad-extension');
-padEl.setAttribute('x', String(padX));
-padEl.setAttribute('y', String(padY));
-padEl.setAttribute('width', String(padW));
-padEl.setAttribute('height', String(padH));
-padEl.setAttribute('rx', '0.05');
-padEl.setAttribute('fill', '#f39c12');
-group.appendChild(padEl);
     });
 
     return { backContainer, frontContainer };
