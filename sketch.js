@@ -19,7 +19,7 @@ window.addEventListener('keydown', function(e) {
     }
 });
 
-const craneMaster = {
+const craneMaster = { // クレーンのクラスおよび機種一覧を保持するマスターデータオブジェクト
     "13t クラス": [{ id: "KRM-13H-F2H", name: "KRM-13H-F2H" }],
     "16t・20t クラス": [
         { id: "16t_G3", name: "16t (G3)" },
@@ -32,24 +32,28 @@ const craneMaster = {
     ]
 };
 
+
 function initCraneSelector() {
-    const container = document.getElementById("crane-selector");
+    const container = document.getElementById("crane-selector"); // クレーン選択UIを描画するためのコンテナ要素
     if (!container) return;
 
-    for (const [className, cranes] of Object.entries(craneMaster)) {
-        const section = document.createElement("div");
+    for (const [className, cranes] of Object.entries(craneMaster)) { // クレーンクラス名と該当機種リストのエントリごとに反復処理
+       const section = document.createElement("div"); // クラスごとのアコーディオンセクション用div要素
+
         section.className = "crane-section";
 
-        const header = document.createElement("div");
+        const header = document.createElement("div"); // セクションの開閉用ヘッダーdiv要素
         header.className = "crane-header";
         header.textContent = `▼ ${className}`;
         header.onclick = () => section.classList.toggle("open");
 
-        const content = document.createElement("div");
+
+        const content = document.createElement("div"); // セクション内の機種ボタン一覧を格納するdiv要素
         content.className = "crane-content";
 
+
         cranes.forEach(crane => {
-            const btn = document.createElement("button");
+            const btn = document.createElement("button"); // 個別クレーン詳細ページ遷移用ボタン要素
             btn.className = "crane-btn";
             btn.textContent = crane.name;
             btn.onclick = () => window.location.href = `crane-detail.html?id=${crane.id}`;
@@ -62,19 +66,22 @@ function initCraneSelector() {
     }
 }
 
+
 document.getElementById('clear-cache-btn')?.addEventListener('click', () => {
     localStorage.clear();
     alert('キャッシュをクリアしました。ページを再読み込みします。');
     location.reload();
 });
 
+
 // sketch.js
-const BaseDataSheetUrls = {
+const BaseDataSheetUrls = { // クレーン機種IDと対応するスプレッドシートAPIエンドポイントのマップ定数
     "KRM-13H-F2H": "https://script.google.com/macros/s/AKfycbzDnWVNkIFI0BTX_BpJAZxKEfPn2EVjZxovyBSEY2zEb7-gD3AOejB01Cl6y0G91k_t/exec",
     "KRM13HF2H": "https://script.google.com/macros/s/AKfycbzDnWVNkIFI0BTX_BpJAZxKEfPn2EVjZxovyBSEY2zEb7-gD3AOejB01Cl6y0G91k_t/exec",
     "KRM-25H-F": "https://script.google.com/macros/s/AKfycbwearflOrdHxWo5mbj0oA1ZxxA9XGCrpiwnXNdq5fwnmfFx00Ayhs0jp7rBnXHLHZmEkQ/exec",
     "KRM25HF": "https://script.google.com/macros/s/AKfycbwearflOrdHxWo5mbj0oA1ZxxA9XGCrpiwnXNdq5fwnmfFx00Ayhs0jp7rBnXHLHZmEkQ/exec"
 };
+
 
 // メモリ用キャッシュ
 const craneDataCache = {};
@@ -82,10 +89,10 @@ const craneDataCache = {};
 async function getCraneData(model) {
     if (craneDataCache[model]) return craneDataCache[model];
 
-    const localData = localStorage.getItem(`crane_data_${model}`);
+    const localData = localStorage.getItem(`crane_data_${model}`); // ローカルストレージから取得した機種別キャッシュデータ文字列
     if (localData) {
         try {
-            const parsedData = JSON.parse(localData);
+            const parsedData = JSON.parse(localData); // キャッシュ文字列を復元したクレーン仕様データオブジェクト
             craneDataCache[model] = parsedData;
 
             return parsedData;
@@ -95,7 +102,7 @@ async function getCraneData(model) {
         }
     }
 
-    const url = BaseDataSheetUrls[model];
+    const url = BaseDataSheetUrls[model]; // 取得対象モデルに対応するGASエンドポイントURL
     if (!url) {
         console.error(`モデル ${model} のURLが設定されていません。`);
         return null;
@@ -103,8 +110,8 @@ async function getCraneData(model) {
 
     try {
         console.log(`[Fetch API] GASから ${model} のデータを新規取得します...`);
-        const response = await fetch(url);
-        const data = await response.json();
+        const response = await fetch(url); // GASスプレッドシートAPIから取得したHTTPレスポンス
+        const data = await response.json(); // APIレスポンスからパースしたクレーンデータJSON
 
         craneDataCache[model] = data;
         localStorage.setItem(`crane_data_${model}`, JSON.stringify(data));
@@ -115,29 +122,30 @@ async function getCraneData(model) {
     }
 }
 
+
 async function fetchCraneDataPreset(model, MaxHolizon, MaxHight, XsizeHolizon) {
-    const data = await getCraneData(model);
+    const data = await getCraneData(model); // 指定モデルのクレーン諸元データ
     if (!data) return null;
 
-    const xlabelsGroup = document.getElementById('axis-labels-x');
-    const xlinesGroup = document.getElementById('grid-lines-x');
-    const ylabelsGroup = document.getElementById('axis-labels-y');
-    const ylinesGroup = document.getElementById('grid-lines-y');
+    const xlabelsGroup = document.getElementById('axis-labels-x'); // X軸の目盛りテキストを保持するSVGグループ要素
+    const xlinesGroup = document.getElementById('grid-lines-x'); // X軸グリッド線を保持するSVGグループ要素
+    const ylabelsGroup = document.getElementById('axis-labels-y'); // Y軸の目盛りテキストを保持するSVGグループ要素
+    const ylinesGroup = document.getElementById('grid-lines-y'); // Y軸グリッド線を保持するSVGグループ要素
 
     if (xlabelsGroup) xlabelsGroup.innerHTML = '';
     if (xlinesGroup) xlinesGroup.innerHTML = '';
     if (ylabelsGroup) ylabelsGroup.innerHTML = '';
     if (ylinesGroup) ylinesGroup.innerHTML = '';
 
-    const scale = 10;
+    const scale = 10; // グリッド描画時の縮尺スケール比率
 
-    let xlinesHTML = '';
-    let xlabelsHTML = '';
-    const XmaxVal = MaxHolizon / 10;
-    for (let i = 0; i <= XmaxVal; i += 1) {
-        const isMultipleOfFive = (i % 5 === 0);
-        const dashStyle = isMultipleOfFive ? '' : 'stroke-dasharray="2,2"';
-        const xPos = i * scale;
+    let xlinesHTML = ''; // X軸グリッド線として挿入するSVGマークアップ文字列
+    let xlabelsHTML = ''; // X軸目盛りラベルとして挿入するSVGマークアップ文字列
+    const XmaxVal = MaxHolizon / 10; // X軸目盛りを描画する最大値（10単位）
+    for (let i = 0; i <= XmaxVal; i += 1) { // X軸の各目盛り位置を走査するループカウンタ変数
+        const isMultipleOfFive = (i % 5 === 0); // 5の倍数（主要目盛り）であるかを判定する真偽値
+        const dashStyle = isMultipleOfFive ? '' : 'stroke-dasharray="2,2"'; // 補助目盛り線用の破線スタイル属性文字列
+        const xPos = i * scale; // 描画領域内におけるX軸グリッド線のSVG X座標
 
         xlinesHTML += `<line x1="${xPos}" y1="0" x2="${xPos}" y2="${MaxHight}" stroke="#444" stroke-width="1" ${dashStyle} />`;
         if (isMultipleOfFive) {
@@ -150,16 +158,16 @@ async function fetchCraneDataPreset(model, MaxHolizon, MaxHight, XsizeHolizon) {
         xlabelsGroup.setAttribute('transform', `translate(0, ${MaxHight})`);
     }
 
-    let ylinesHTML = '';
-    let ylabelsHTML = '';
-    const ymaxVal = MaxHight / 10;
-    for (let i = 0; i <= ymaxVal; i += 1) {
-        const isMultipleOfFive = (i % 5 === 0);
-        const isMultipleLastFive = (i < 5);
+    let ylinesHTML = ''; // Y軸グリッド線として挿入するSVGマークアップ文字列
+    let ylabelsHTML = ''; // Y軸目盛りラベルとして挿入するSVGマークアップ文字列
+    const ymaxVal = MaxHight / 10; // Y軸目盛りを描画する最大値（10単位）
+    for (let i = 0; i <= ymaxVal; i += 1) { // Y軸の各目盛り位置を走査するループカウンタ変数
+        const isMultipleOfFive = (i % 5 === 0); // 5の倍数（主要目盛り）であるかを判定する真偽値
+        const isMultipleLastFive = (i < 5); // アウトリガー干渉領域等で線の開始位置を切り替える下部5目盛りの判定フラグ
 
-        const dashStyle = isMultipleOfFive ? '' : 'stroke-dasharray="2,2"';
-        const dashStyle2 = isMultipleLastFive ? 0 : XsizeHolizon;
-        const yPos = MaxHight - i * scale;
+        const dashStyle = isMultipleOfFive ? '' : 'stroke-dasharray="2,2"'; // 補助目盛り線用の破線スタイル属性文字列
+        const dashStyle2 = isMultipleLastFive ? 0 : XsizeHolizon; // Y軸グリッド線の開始X座標（下部5目盛り未満は原点から描画）
+        const yPos = MaxHight - i * scale; // 描画領域内におけるY軸グリッド線のSVG Y座標（上下反転補正）
 
         ylinesHTML += `<line x1="${dashStyle2}" y1="${yPos}" x2="${MaxHolizon}" y2="${yPos}" stroke="#444" stroke-width="1" ${dashStyle} />`;
         if (isMultipleOfFive) {
@@ -172,55 +180,56 @@ async function fetchCraneDataPreset(model, MaxHolizon, MaxHight, XsizeHolizon) {
     return data;
 }
 
+
 // グローバル状態管理
-let BoomAngle = 0;
-let BoomWidth = 0;
-let SB = 0;
+let BoomAngle = 0; // 現在のブーム起伏角度（度）
+let BoomWidth = 0; // 現在のブーム伸長長さ（m）
+let SB = 0; // 特殊ブーム（Special Boom）の使用状態フラグ
 let hasCounterweight = 0;   // 製品情報 B7（BaseData[6][1]）
 let selectedCW = '0';       // 現状は '0'（CWなし）のみ
 let counterweightOptions = [{ value: '0', label: 'CWなし' }]; // 空データ相当
 let hasSpecialBoom = 1;     // 製品情報 B8（BaseData[7][1]）
-let jibB = 0;
-let JibSteps=[];
-let minAngle;
-let maxAngle;
-let BN;
-let outriggerNumber;
-let J0Data =[];
-let DAData;
+let jibB = 0; // ジブ装着フラグ（1: ジブ装着中、0: ジブ未装着）
+let JibSteps=[]; // ジブの段数や伸長設定段階の配列
+let minAngle; // ブームの最小起伏角度制限値
+let maxAngle; // ブームの最大起伏角度制限値
+let BN; // ブーム段数（Boom Number）識別子
+let outriggerNumber; // アウトリガーの張出幅段階番号
+let J0Data =[]; // J0シートから取得した定格荷重テーブルの基底配列
+let DAData; // 危険角度（Danger Angle）計算用の参照データテーブル
 let MaxWeight;//定格荷重
 let DengerAngle;//危険角度
 let cachedLimitIndex = -1;// 危険角度のインデックス保持用キャッシュ変数
 let FrontMode;//前方吊りの有無
-let SL;
+let SL; // スリング長さまたは作業半径（Sling Length）
 
 let isInitializing = false;// 初期化中かどうかを判定するフラグ
 let jibIsInitializing = false;// 初期化中かどうかを判定するフラグ
 
 //定格荷重
-let minFrontNumber=1;
-let minRearNumber=1;
-let minRightNumber=1;
-let minLeftNumber=1;
+let minFrontNumber=1; // 前方吊り時の最小アウトリガー張出幅段階値
+let minRearNumber=1; // 後方吊り時の最小アウトリガー張出幅段階値
+let minRightNumber=1; // 右側方吊り時の最小アウトリガー張出幅段階値
+let minLeftNumber=1; // 左側方吊り時の最小アウトリガー張出幅段階値
 let outriggerLength=[1,1,1,1];//仮
-let FrontAngle;
-let RearAngle;
+let FrontAngle; // 前方領域判定の境界角度
+let RearAngle; // 後方領域判定の境界角度
 let valForJadge=[];//J0 A3~
 let WeightJadge;//前方・後方吊り判定
 let cabinAngle = 0 ;//旋回角度
-let colVal=0;
+let colVal=0; // 定格荷重表参照時の列オフセットインデックス値
 let colVal1=0;//J0 アウトリガー幅
 let colVal2=0;//J0 ブーム長
-let outriggerStates = { fl: 1, fr: 1, rl: 1, rr: 1 };
+let outriggerStates = { fl: 1, fr: 1, rl: 1, rr: 1 }; // 各アウトリガー（前左・前右・後左・後右）の現在の張出段階状態
 
 
-let rawWidth;
-let rawHeight;
-let rawFrontX;
-let rawRearX;
-let rawPosY;
+let rawWidth; // クレーン車体の原寸全幅（mmまたは設計値）
+let rawHeight; // クレーン車体の原寸全高（mmまたは設計値）
+let rawFrontX; // クレーン車体前輪／前端の原寸X座標オフセット
+let rawRearX; // クレーン車体後輪／後端の原寸X座標オフセット
+let rawPosY; // クレーン車体設置基準面の原寸Y座標位置
 
-let rawEngineRoomSideWidth;
+let rawEngineRoomSideWidth; // エンジンルーム側面の原寸幅
 
 // フック・掛け数グローバル状態
 let hookWeightKg = 0;         // 選択中フックの重さ(kg)
@@ -230,16 +239,17 @@ let wirePartsOptions = [4];   // 製品情報 B34 から取得する掛け数候
 let hookMasterList = [];      // 製品情報 S〜U列 から取得するフック一覧
 let selectedHookIndex = 0;    // 現在選択中のフックインデックス
 
-let wireCalcData = [];
+let wireCalcData = []; // ワイヤーロープ強度や巻上げ計算用の諸元配列
 
 let presetValues = [];//ブームの格段
 
-let syncBoomPresetTicks = null;
+let syncBoomPresetTicks = null; // ブーム長スライダーの目盛り更新用同期コールバック関数
+
 
 function applyBoomPresetValues(sheetData) {
     if (!Array.isArray(sheetData)) return;
-    const boomCount = Number(sheetData?.[1]?.[15]) || 6;
-    const nextValues = sheetData
+    const boomCount = Number(sheetData?.[1]?.[15]) || 6; // シートデータから取得したブーム段数（デフォルト6）
+    const nextValues = sheetData // シート定義から抽出・換算したブーム長のプリセット値配列
         .slice(4, 4 + boomCount)
         .map(row => Number(row?.[15]) / 100)
         .filter(Number.isFinite);
@@ -252,10 +262,11 @@ function applyBoomPresetValues(sheetData) {
     }
 }
 
+
 // 製品情報 B34（0-indexed: row 33, col 1）から掛け数候補を取得（例: "4,8" -> [4, 8]）
 function loadWirePartsFromBaseData(sheetData) {
-    const raw = sheetData?.[33]?.[1];
-    const parsed = String(raw ?? '')
+    const raw = sheetData?.[33]?.[1]; // 製品情報シートの掛け数候補セル生値文字列
+    const parsed = String(raw ?? '') // カンマ区切りの数値をパースして抽出した掛け数候補数値の配列
         .split(',')
         .map(v => Number(v.trim()))
         .filter(n => Number.isFinite(n) && n > 0);
@@ -266,7 +277,7 @@ function loadWirePartsFromBaseData(sheetData) {
         savedWireParts = wireParts;
     }
 
-   const selectEl = document.getElementById('wire-parts-select');
+   const selectEl = document.getElementById('wire-parts-select'); // ワイヤー掛け数切り替え用セレクトボックス要素
     if (selectEl) {
         selectEl.innerHTML = wirePartsOptions
             .map(n => `<option value="${n}">${n}</option>`)
@@ -274,21 +285,22 @@ function loadWirePartsFromBaseData(sheetData) {
     }
 }
 
+
 // 製品情報 S〜U列（col 18, 19, 20）からフック一覧を取得
 function loadHooksFromBaseData(sheetData) {
     if (!Array.isArray(sheetData)) return;
 
-    const list = [];
+    const list = []; // シートから読み出したフック設定一覧を一時格納する配列
     // 3行目（0-indexed: 2）以降を走査（"フック数" 行はスキップ）
-    for (let r = 2; r < sheetData.length; r++) {
-        const labelS = String(sheetData[r]?.[18] ?? '').trim(); // S列（例: "子1  kg", "親1  kg"）
-        const weightRaw = sheetData[r]?.[19];                   // T列（重さ kg）
-        const nameU = String(sheetData[r]?.[20] ?? '').trim();  // U列（フック名: 例 "1.8", "13"）
+    for (let r = 2; r < sheetData.length; r++) { // フック定義テーブル行を順次走査する行インデックスループ変数
+        const labelS = String(sheetData[r]?.[18] ?? '').trim(); // S列（例: "子1  kg", "親1  kg"） // S列から取得したフック種別ラベル文字列
+        const weightRaw = sheetData[r]?.[19];                   // T列（重さ kg） // T列から取得したフック重量の生データ値
+        const nameU = String(sheetData[r]?.[20] ?? '').trim();  // U列（フック名: 例 "1.8", "13"） // U列から取得したフック名称文字列
 
         if (!labelS || labelS.includes('フック数')) continue;
         if (!labelS.includes('親') && !labelS.includes('子')) continue;
 
-        const weightKg = Number(weightRaw);
+        const weightKg = Number(weightRaw); // 生データを数値型に変換したフック自重（kg）
         list.push({
             type: labelS.includes('子') ? 'child' : 'parent',
             rawLabel: labelS,
@@ -297,10 +309,11 @@ function loadHooksFromBaseData(sheetData) {
         });
     }
 
+
     hookMasterList = list;
 
-    // 初期選択は「親」があれば最初の親、なければ先頭
-    const defaultParentIdx = hookMasterList.findIndex(h => h.type === 'parent');
+  // 初期選択は「親」があれば最初の親、なければ先頭
+    const defaultParentIdx = hookMasterList.findIndex(h => h.type === 'parent'); // 初期選択とする親フックのインデックス番号
     selectedHookIndex = defaultParentIdx >= 0 ? defaultParentIdx : 0;
 
     if (hookMasterList[selectedHookIndex]) {
@@ -310,8 +323,10 @@ function loadHooksFromBaseData(sheetData) {
     renderHookSelectOptions();
 }
 
+
+  
 function renderHookSelectOptions() {
-    const hookSelectEl = document.getElementById('hook-type-select');
+    const hookSelectEl = document.getElementById('hook-type-select'); // フック種別を選択するドロップダウン要素
     if (!hookSelectEl) return;
 
     hookSelectEl.innerHTML = hookMasterList
@@ -320,15 +335,18 @@ function renderHookSelectOptions() {
     hookSelectEl.value = String(selectedHookIndex);
 }
 
+
 function formatHookTonLabel(hook) {
     if (!hook?.name) return '';
-    const raw = String(hook.name).trim();
+    const raw = String(hook.name).trim(); // トン数表記整形前のフック名生文字列
     return /t$/i.test(raw) ? raw : `${raw}t`;
 }
 
+
 // 親フック（面取りブロック＋フック）：赤色＋中央にトン数表示
 function createMainHookSvgIcon(tonLabel = '') {
-    const headColor = '#d80606';
+    const headColor = '#d80606'; // 親フック本体および滑車ブロックの描画色コード
+    // フックアイコン中央に描画する定格トン数表示のSVGテキストマークアップ
     const labelText = tonLabel ? `
         <text x="32" y="42"
               fill="#fff"
@@ -355,9 +373,10 @@ function createMainHookSvgIcon(tonLabel = '') {
 }
 
 
+
 // ジブ装着時（ジブ設定モーダルと同系統のフックアイコン）
 function createJibHookButtonSvgIcon() {
-    const headColor = '#d80606';
+    const headColor = '#d80606'; // ジブフックアイコンの描画色コード
     return `
         <svg viewBox="0 0 28 54" aria-hidden="true">
             <rect x="5" y="2" width="18" height="27" rx="1"
@@ -370,12 +389,14 @@ function createJibHookButtonSvgIcon() {
 }
 
 function getEffectiveWireParts() {
-    const currentHook = hookMasterList[selectedHookIndex];
+    const currentHook = hookMasterList[selectedHookIndex]; // 現在選択されているフック情報オブジェクト
     if (jibB === 1 || currentHook?.type === 'child') {
         return 1;
     }
     return wireParts;
 }
+
+
 
 function getCurrentSelectedHook() {
     if (jibB === 1) {
@@ -385,23 +406,25 @@ function getCurrentSelectedHook() {
     return hookMasterList[selectedHookIndex] || null;
 }
 
+
 function syncBoomHookButton() {
-    const iconEl = document.getElementById('boom-hook-icon');
-    const captionEl = document.getElementById('boom-hook-caption');
-    const selectEl = document.getElementById('wire-parts-select');
-    const hookSelectEl = document.getElementById('hook-type-select');
-    const weightTextEl = document.getElementById('hook-weight-value');
-    const noteEl = document.getElementById('hook-jib-lock-note');
-    const subInfoEl = document.querySelector('.hook-sub-info');
+    const iconEl = document.getElementById('boom-hook-icon'); // ブーム先端のフックアイコン表示領域要素
+    const captionEl = document.getElementById('boom-hook-caption'); // フックの名称・トン数を表示するキャプション要素
+    const selectEl = document.getElementById('wire-parts-select'); // 掛け数選択のセレクトボックス要素
+    const hookSelectEl = document.getElementById('hook-type-select'); // フック種別選択のセレクトボックス要素
+    const weightTextEl = document.getElementById('hook-weight-value'); // フック重量（kg）を表示するテキスト要素
+    const noteEl = document.getElementById('hook-jib-lock-note'); // ジブ装着時のフック選択固定注記テキスト要素
+    const subInfoEl = document.querySelector('.hook-sub-info'); // フック補足情報表示コンテナ要素
 
-    const isJibAttached = jibB === 1;
-    const currentHook = getCurrentSelectedHook();
-    const isChildHook = Boolean(currentHook && currentHook.type === 'child');
-    const isSingleLineLocked = isJibAttached || isChildHook;
-    const effectiveParts = getEffectiveWireParts();
+    const isJibAttached = jibB === 1; // ジブが装着されているかどうかの真偽値
+    const currentHook = getCurrentSelectedHook(); // 現在のジブ状態等を考慮して確定した選択中フック情報
+
+   const isChildHook = Boolean(currentHook && currentHook.type === 'child'); // 子フックが選択されているかどうかの判定フラグ
+    const isSingleLineLocked = isJibAttached || isChildHook; // 掛け数を1本に固定する条件（ジブ装着中または子フック選択中）の真偽値
+    const effectiveParts = getEffectiveWireParts(); // ジブ・フック状態を加味した実際に適用されるワイヤー掛け数
 
 
-    const hookDialogEl = document.getElementById('hook-setting-dialog');
+    const hookDialogEl = document.getElementById('hook-setting-dialog'); // フック設定モーダルのdialog要素
     if (hookDialogEl) {
         hookDialogEl.dataset.singleLineLocked = isSingleLineLocked ? '1' : '0';
         if (!isSingleLineLocked) {
@@ -415,13 +438,13 @@ function syncBoomHookButton() {
         hookWeightKg = currentHook.weightKg;
     }
 
-    const tonLabel = formatHookTonLabel(currentHook);
+    const tonLabel = formatHookTonLabel(currentHook); // トン数表記（例: "13t"）に整形されたフック名文字列
 
-if (iconEl) {
-    iconEl.innerHTML = (isJibAttached || isChildHook)
-        ? createJibHookButtonSvgIcon()
-        : createMainHookSvgIcon(tonLabel);
-}
+    if (iconEl) {
+        iconEl.innerHTML = (isJibAttached || isChildHook)
+            ? createJibHookButtonSvgIcon()
+            : createMainHookSvgIcon(tonLabel);
+    }
 
     if (captionEl) {
         captionEl.textContent = `${effectiveParts}本`;
@@ -430,7 +453,7 @@ if (iconEl) {
     if (selectEl) {
         if (isSingleLineLocked) {
             if (!selectEl.querySelector('option[value="1"]')) {
-                const opt1 = document.createElement('option');
+                const opt1 = document.createElement('option'); // 1本掛け固定時に一時追加するoption要素
                 opt1.value = '1';
                 opt1.textContent = '1';
                 opt1.dataset.tempJib = '1';
@@ -446,7 +469,7 @@ if (iconEl) {
                 selectEl.querySelector('option[data-temp-jib="1"]')?.remove();
             }
             selectEl.disabled = false;
-            const restoreVal = wirePartsOptions.includes(savedWireParts) ? savedWireParts : wireParts;
+            const restoreVal = wirePartsOptions.includes(savedWireParts) ? savedWireParts : wireParts; // ロック解除時に復元する掛け数値
             selectEl.value = String(restoreVal);
         }
     }
@@ -454,7 +477,7 @@ if (iconEl) {
     if (hookSelectEl && hookMasterList.length > 0) {
         const displayIdx = isJibAttached
             ? Math.max(0, hookMasterList.findIndex(h => h.type === 'child'))
-            : selectedHookIndex;
+            : selectedHookIndex; // フック選択ドロップダウンに表示するインデックス番号
         hookSelectEl.value = String(displayIdx);
         hookSelectEl.disabled = isJibAttached;
     }
@@ -468,44 +491,44 @@ if (iconEl) {
     }
 
     if (subInfoEl) {
-    const hookLabel = currentHook ? `${tonLabel || currentHook.name}フック` : 'フック';
-    const weightLabel = hookWeightKg > 0 ? `${hookWeightKg}kg` : '';
-    subInfoEl.textContent = `${hookLabel} ${weightLabel}\u3000:\u3000${effectiveParts}本`;
-}
-const hookAnchor = getHookAnchorSpec();
-updateHookDrawing();
+        const hookLabel = currentHook ? `${tonLabel || currentHook.name}フック` : 'フック'; // 補足情報に表示するフック名称ラベル
+        const weightLabel = hookWeightKg > 0 ? `${hookWeightKg}kg` : ''; // 補足情報に表示するフック重量ラベル
+        subInfoEl.textContent = `${hookLabel} ${weightLabel}\u3000:\u3000${effectiveParts}本`;
+    }
+    const hookAnchor = getHookAnchorSpec(); // 現在のブーム・ジブ先端におけるフックアンカー座標情報
+    updateHookDrawing();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    const triggerBtn = document.getElementById('boom-hook-trigger');
-    const hookDialog = document.getElementById('hook-setting-dialog');
-    const hookHeader = document.getElementById('hook-setting-dialog-header');
-    const closeBtn = document.getElementById('hook-setting-close-btn');
-    const weightInput = document.getElementById('hook-weight-input');
-    const partsSelect = document.getElementById('wire-parts-select');
-    const noteEl = document.getElementById('hook-jib-lock-note');
+    const triggerBtn = document.getElementById('boom-hook-trigger'); // フック設定モーダルを開くトリガーボタン要素
+    const hookDialog = document.getElementById('hook-setting-dialog'); // フック設定モーダルのdialog要素
+    const hookHeader = document.getElementById('hook-setting-dialog-header'); // モーダルのドラッグ移動用ヘッダー要素
+    const closeBtn = document.getElementById('hook-setting-close-btn'); // モーダルを閉じる×ボタン要素
+    const weightInput = document.getElementById('hook-weight-input'); // フック自重を手入力するinput要素
+    const partsSelect = document.getElementById('wire-parts-select'); // 掛け数を選択するselect要素
+    const noteEl = document.getElementById('hook-jib-lock-note'); // 1本掛け固定時の注記表示要素
 
     if (hookDialog && hookHeader && typeof makeElementDraggable === 'function' && !hookHeader.dataset.dragBound) {
-    hookHeader.dataset.dragBound = '1';
-    makeElementDraggable(hookDialog, hookHeader);
-}
+        hookHeader.dataset.dragBound = '1';
+        makeElementDraggable(hookDialog, hookHeader);
+    }
 
     if (weightInput) {
         weightInput.value = String(hookWeightKg);
         weightInput.addEventListener('input', () => {
-            const parsed = Number(weightInput.value);
+            const parsed = Number(weightInput.value); // 入力文字列を数値に変換したフック重量値
             hookWeightKg = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
             syncBoomHookButton();
         });
     }
-    const lockNoteTargets = [
+    const lockNoteTargets = [ // ホバーまたはフォーカス時に固定注記を表示する対象要素配列
         document.getElementById('hook-type-select'),
         document.getElementById('wire-parts-select')
     ].filter(Boolean);
 
-    const setLockNoteHover = (visible) => {
+    const setLockNoteHover = (visible) => { // 固定注記テキストの表示・非表示を切り替えるコールバック関数
         if (!hookDialog) return;
-        const isLocked = hookDialog.dataset.singleLineLocked === '1';
+        const isLocked = hookDialog.dataset.singleLineLocked === '1'; // 現在1本掛け固定状態であるかの真偽値
         if (visible && isLocked) {
             hookDialog.dataset.lockNoteVisible = '1';
             if (noteEl) noteEl.style.display = 'block';
@@ -544,7 +567,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
 
-    const hookSelect = document.getElementById('hook-type-select');
+    const hookSelect = document.getElementById('hook-type-select'); // フック種別ドロップダウンのselect要素
     if (hookSelect) {
         hookSelect.addEventListener('change', () => {
             if (jibB === 1) return;
@@ -563,11 +586,11 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function openBoomAngleDialogTab(tabId) {
-  const dialog = document.getElementById("boom-angle-dialog");
+  const dialog = document.getElementById("boom-angle-dialog"); // ブーム・ジブ設定モーダルのdialog要素
   if (!dialog) return;
 
-  const tabs = dialog.querySelectorAll(".dialog-tabs .tab-btn");
-  const contents = dialog.querySelectorAll(".dialog-body .tab-content");
+  const tabs = dialog.querySelectorAll(".dialog-tabs .tab-btn"); // モーダル内のタブ切り替えボタン要素群
+  const contents = dialog.querySelectorAll(".dialog-body .tab-content"); // タブに対応する各コンテンツパネル要素群
 
   tabs.forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tabId);
@@ -590,17 +613,17 @@ if (!dialog.open && !dialog.hasAttribute("open")) {
 }
 
 function openOutriggerDialogPage(pageNum) {
-  const dialog = document.getElementById("outrigger-dialog");
+  const dialog = document.getElementById("outrigger-dialog"); // アウトリガー・旋回設定モーダルのdialog要素
   if (!dialog) return;
 
   if (typeof initOutriggerPagedDialog === "function" && dialog.dataset.pagedInitialized !== "1") {
     initOutriggerPagedDialog();
   }
 
-  const targetPage = pageNum === 2 ? 2 : 1;
-  const page1 = dialog.querySelector("#outrigger-page-1");
-  const page2 = dialog.querySelector("#outrigger-page-2");
-  const pageTabs = dialog.querySelectorAll(".outrigger-page-tab-btn");
+  const targetPage = pageNum === 2 ? 2 : 1; // 表示対象のページ番号（1:張出設定 / 2:旋回角度）
+  const page1 = dialog.querySelector("#outrigger-page-1"); // 1ページ目（アウトリガー張出設定）コンテナ要素
+  const page2 = dialog.querySelector("#outrigger-page-2"); // 2ページ目（旋回角度設定）コンテナ要素
+  const pageTabs = dialog.querySelectorAll(".outrigger-page-tab-btn"); // ページ切り替えタブボタン要素群
 
   if (targetPage !== 1 && typeof clearOutriggerSelection === "function") {
     clearOutriggerSelection();
@@ -632,7 +655,7 @@ if (!dialog.open && !dialog.hasAttribute("open")) {
 }
 
 function openHookSettingDialog(triggerEl) {
-  const hookDialog = document.getElementById("hook-setting-dialog");
+  const hookDialog = document.getElementById("hook-setting-dialog"); // フック設定モーダルのdialog要素
   if (!hookDialog) return;
 
   if (typeof syncBoomHookButton === "function") {
@@ -652,7 +675,7 @@ if (!hookDialog.open && !hookDialog.hasAttribute("open")) {
 }
 
 function bindSvgModalTriggers() {
-  const bindTrigger = (selector, handler) => {
+  const bindTrigger = (selector, handler) => { // 指定セレクタの全要素に一度だけクリックイベントを登録するヘルパー関数
     document.querySelectorAll(selector).forEach((el) => {
       if (el.dataset.modalTriggerBound === "1") return;
       el.dataset.modalTriggerBound = "1";
@@ -685,29 +708,29 @@ function bindSvgModalTriggers() {
 document.addEventListener("DOMContentLoaded", () => {
   bindSvgModalTriggers();
 
-  const ratingCloseBtn = document.getElementById("rating-limit-close-btn");
-  const ratingDialog = document.getElementById("rating-limit-dialog");
+  const ratingCloseBtn = document.getElementById("rating-limit-close-btn"); // 定格荷重制限モーダルを閉じるボタン要素
+  const ratingDialog = document.getElementById("rating-limit-dialog"); // 定格荷重制限モーダルのdialog要素
   ratingCloseBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
     ratingDialog?.close();
   });
 });
 
-// メーカー別の規定色（ここを変えるだけで一括変更できます）
-const CRANE_DEFAULT_COLOR = '#f7b95c';
 
-const CRANE_COLORS = {
-    primary: CRANE_DEFAULT_COLOR, // ブーム・キャビン・エンジンルーム・アウトリガー等
-    stroke: '#f7b95c',            // エンジンルーム枠線
-    opacity:1                // 塗りの不透明度（0.0〜1.0）
+const CRANE_DEFAULT_COLOR = '#f7b95c'; // メーカー別の規定色
+
+const CRANE_COLORS = { // クレーン各部の描画カラー設定オブジェクト
+    primary: CRANE_DEFAULT_COLOR, // ブーム・キャビン・エンジンルーム・アウトリガー等の塗り色
+    stroke: '#f7b95c',            // エンジンルーム枠線色
+    opacity: 1                    // 塗りの不透明度（0.0〜1.0）
 };
 
 function applyCraneColors(colors = CRANE_COLORS) {
-    const primary = colors.primary || CRANE_DEFAULT_COLOR;
-    const stroke  = colors.stroke  || '#f7b95c';
-    const opacity = colors.opacity ?? 1;
+    const primary = colors.primary || CRANE_DEFAULT_COLOR; // 適用するメインカラーコード
+    const stroke  = colors.stroke  || '#f7b95c'; // 適用する枠線カラーコード
+    const opacity = colors.opacity ?? 1; // 適用する不透明度値
 
-    const root = document.documentElement;
+    const root = document.documentElement; // CSSカスタムプロパティを書き換えるルート要素
     root.style.setProperty('--crane-primary', primary);
     root.style.setProperty('--engine-room-stroke', stroke);
     root.style.setProperty('--crane-opacity', String(opacity));
@@ -728,33 +751,33 @@ function applyCraneColors(colors = CRANE_COLORS) {
     }
 }
 
-let jibSheetsData = {};
+let jibSheetsData = {}; // ジブ用定格荷重シートデータ（J1 / J2 / J3）の保持オブジェクト
 
 let outriggerInnerMode = 'X'; // 製品情報 D12 ('H' または 'X')
 
 // 製品情報 D12 の値を正規化して取得
 function resolveOutriggerInnerMode(sheetData) {
-    const raw = sheetData?.[11]?.[3];
-    const normalized = String(raw ?? '').trim().toUpperCase();
+    const raw = sheetData?.[11]?.[3]; // 製品情報シート D12 の生値
+    const normalized = String(raw ?? '').trim().toUpperCase(); // 空白除去・大文字化したアウトリガー格納方式文字列
     return normalized === 'H' ? 'H' : 'X';
 }
 
-let BaseData=[];
-let DDData=[];
+let BaseData = []; // 製品情報シートの2次元配列データ
+let DDData = []; // 描画情報シートの2次元配列データ
 
 // 段数（level: 1..outriggerNumber）から 0..1 の張出比率を返す
 function getOutriggerRatio(level) {
-    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3); // 最大張出段数（最低2）
     const num = Math.max(1, Math.min(maxNum, Number(level) || 1));
     if (maxNum <= 1) return 1;
-    const t = (num - 1) / (maxNum - 1);
+     const t = (num - 1) / (maxNum - 1); // 0〜1に正規化した張出比率
     if (outriggerInnerMode === 'H') {
         return t;
     }
     return 0.35 + 0.65 * t;
 }
 
-let selectedOutriggerPositions = new Set();
+let selectedOutriggerPositions = new Set(); // 現在選択中のアウトリガー位置（'fl','fr','rl','rr'）を保持するSet
 
 // 1枚目（ボタンラベル＋転用SVG）と2枚目（旋回角度＋アウトリガーSVG）を一括同期
 function syncAllOutriggerVisuals() {
@@ -768,28 +791,29 @@ function syncAllOutriggerVisuals() {
 }
 
 function setOutriggerSelectEnabled(enabled) {
-    const sliderEl = document.getElementById('outrigger-slider');
+     const sliderEl = document.getElementById('outrigger-slider'); // アウトリガー張出幅スライダー要素
     if (sliderEl) {
         sliderEl.disabled = !enabled;
     }
 }
 
 function getOutriggerSliderLabelText(level) {
-    const maxNum = Number(outriggerNumber) || 3;
-    const num = Math.max(1, Math.min(maxNum, Number(level) || 1));
-    const row = BaseData[11 + num];
+    const maxNum = Number(outriggerNumber) || 3; // 最大張出段数
+    const num = Math.max(1, Math.min(maxNum, Number(level) || 1)); // 正規化した段数
+    const row = BaseData[11 + num]; // 製品情報シートの該当段数行データ
     if (row && row[3] != null && !Number.isNaN(Number(row[3]))) {
         return `${Number(row[3]) / 1000}m`;
     }
     return '';
 }
 
+
 function syncOutriggerMinLockUI() {
-    const maxNum = Math.max(2, Number(outriggerNumber) || 3);
-    const minAllowed = getMinAllowedOutriggerLevel();
-    const sliderEl = document.getElementById('outrigger-slider');
-    const ticksEl = document.getElementById('outrigger-slider-ticks');
-    const rowEl = sliderEl?.closest('.outrigger-slider-row');
+    const maxNum = Math.max(2, Number(outriggerNumber) || 3); // 最大張出段数
+    const minAllowed = getMinAllowedOutriggerLevel(); // 最小許容段数
+    const sliderEl = document.getElementById('outrigger-slider'); // 張出スライダー要素
+    const ticksEl = document.getElementById('outrigger-slider-ticks'); // スライダー目盛りコンテナ要素
+    const rowEl = sliderEl?.closest('.outrigger-slider-row'); // スライダー行の親要素
 
     if (rowEl) {
         rowEl.classList.toggle('is-jib-locked', minAllowed > 1);
@@ -802,9 +826,9 @@ function syncOutriggerMinLockUI() {
             sliderEl.value = String(minAllowed);
         }
 
-        const curVal = Math.max(1, Math.min(maxNum, Number(sliderEl.value) || 1));
-        const lockPercent = ((minAllowed - 1) / (maxNum - 1)) * 100;
-        const valPercent = Math.max(lockPercent, ((curVal - 1) / (maxNum - 1)) * 100);
+        const curVal = Math.max(1, Math.min(maxNum, Number(sliderEl.value) || 1)); // 現在のスライダー値
+        const lockPercent = ((minAllowed - 1) / (maxNum - 1)) * 100; // ロック下限のパーセント位置
+        const valPercent = Math.max(lockPercent, ((curVal - 1) / (maxNum - 1)) * 100); // 現在値のパーセント位置
 
         sliderEl.style.setProperty('--outrigger-lock-pct', `${lockPercent}%`);
         sliderEl.style.setProperty('--outrigger-val-pct', `${valPercent}%`);
@@ -813,8 +837,8 @@ function syncOutriggerMinLockUI() {
 
     if (ticksEl) {
         ticksEl.querySelectorAll('[data-level]').forEach(span => {
-            const lvl = Number(span.dataset.level);
-            const locked = lvl < minAllowed || lvl > maxNum;
+            const lvl = Number(span.dataset.level); // 目盛り要素が示す段数
+            const locked = lvl < minAllowed || lvl > maxNum; // ロック対象かどうかの判定フラグ
             span.dataset.locked = locked ? '1' : '0';
             span.style.pointerEvents = locked ? 'none' : 'auto';
             span.style.opacity = locked ? '0.35' : '1';
@@ -823,20 +847,21 @@ function syncOutriggerMinLockUI() {
 }
 
 
+
 function syncOutriggerSelectLockState() {
-    const positions = ['fl', 'fr', 'rl', 'rr'];
-    const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos));
-    const isAnySelected = selectedKeys.length > 0;
+    const positions = ['fl', 'fr', 'rl', 'rr']; // 4本のアウトリガー識別子配列
+    const selectedKeys = positions.filter(pos => selectedOutriggerPositions.has(pos)); // 選択中のアウトリガーキー配列
+    const isAnySelected = selectedKeys.length > 0; // いずれかが選択されているかの真偽値
     setOutriggerSelectEnabled(true);
 
-    const sliderEl = document.getElementById('outrigger-slider');
-    const labelEl = document.getElementById('outrigger-slider-label');
+    const sliderEl = document.getElementById('outrigger-slider'); // 張出スライダー要素
+    const labelEl = document.getElementById('outrigger-slider-label'); // 張出幅ラベル要素
     if (sliderEl && labelEl) {
         if (!isAnySelected) {
             labelEl.textContent = '未選択';
         } else {
-            const firstLevel = Number(outriggerStates[selectedKeys[0]]) || 1;
-            const allSame = selectedKeys.every(k => Number(outriggerStates[k]) === firstLevel);
+            const firstLevel = Number(outriggerStates[selectedKeys[0]]) || 1; // 先頭選択要素の段数
+            const allSame = selectedKeys.every(k => Number(outriggerStates[k]) === firstLevel); // 全選択要素が同段数か
             sliderEl.value = String(firstLevel);
             labelEl.textContent = allSame
                 ? getOutriggerSliderLabelText(firstLevel)
@@ -844,21 +869,21 @@ function syncOutriggerSelectLockState() {
         }
     }
 
-    const levels = positions.map(pos => Number(outriggerStates[pos]) || 1);
+
+    const levels = positions.map(pos => Number(outriggerStates[pos]) || 1); // 各アウトリガーの現在段数配列
     minFrontNumber = Math.min(levels[0], levels[1]);
     minRearNumber  = Math.min(levels[2], levels[3]);
     minRightNumber = Math.min(levels[1], levels[3]);
     minLeftNumber  = Math.min(levels[0], levels[2]);
     outriggerLength = levels;
-
-    
 }
+
 
 
 
 function syncJibSheetsFromModelData(modelData) {
     if (!modelData || typeof modelData !== 'object') return;
-    const next = {};
+    const next = {}; // 抽出後のジブシート保持用オブジェクト
     ['J1', 'J2', 'J3'].forEach(key => {
         if (Array.isArray(modelData[key])) {
             next[key] = modelData[key];
@@ -867,25 +892,26 @@ function syncJibSheetsFromModelData(modelData) {
     jibSheetsData = next;
 }
 
+
 // 現在のジブ長（m換算）と SL フラグから参照シート名（'J1' / 'J2' / 'J3'）を返す
 function resolveJibSheetName() {
-    const normalize = (s) => String(s ?? '').replace(/\s+/g, '');
+    const normalize = (s) => String(s ?? '').replace(/\s+/g, ''); // 空白を除去して正規化する関数
     const currentHook = typeof getCurrentSelectedHook === 'function'
         ? getCurrentSelectedHook()
-        : null;
+        : null; // 現在選択中のフック情報
 
-    const jibLenEl = document.getElementById('jib-length-slider');
-    const rawVal = Number(jibLenEl?.value) || 0;
+    const jibLenEl = document.getElementById('jib-length-slider'); // ジブ長スライダー要素
+    const rawVal = Number(jibLenEl?.value) || 0; // スライダーの生値
     const steps = (Array.isArray(JibSteps) ? JibSteps : [])
         .map(Number)
-        .filter(Number.isFinite);
+        .filter(Number.isFinite); // 数値化したジブ段数ステップ配列
 
     if (steps.length === 0) return 'J1';
 
-    const maxStep = Math.max(...steps);
-    const jibLenM = (maxStep > 0 && rawVal <= maxStep * 1.05) ? rawVal : rawVal / 10;
+    const maxStep = Math.max(...steps); // ジブステップの最大値
+    const jibLenM = (maxStep > 0 && rawVal <= maxStep * 1.05) ? rawVal : rawVal / 10; // m単位換算のジブ長
 
-    let stageIndex = 0;
+    let stageIndex = 0; // 該当するジブ段階インデックス
     if (SL === 1) {
         const hitIdx = steps.findIndex((step) => jibLenM <= step + 1e-6);
         stageIndex = hitIdx === -1 ? steps.length - 1 : hitIdx;
@@ -907,7 +933,7 @@ function resolveJibSheetName() {
         currentHook?.name,
         currentHook?.type === 'parent' ? '親' : (currentHook?.type === 'child' ? '子' : ''),
         'J1', 'J2', 'J3'
-    ].map(normalize).filter(Boolean);
+    ].map(normalize).filter(Boolean); // シート名候補配列
 
     const clampedIdx = Math.min(stageIndex, Math.max(0, candidates.length - 1));
     for (let i = clampedIdx; i >= 0; i--) {
@@ -918,6 +944,7 @@ function resolveJibSheetName() {
     }
     return 'J1';
 }
+
 
 // 全張り想定のアウトリガー幅（m）を取得
 function getFullOutriggerWidthMeters() {
@@ -934,6 +961,7 @@ function getFullOutriggerWidthMeters() {
         .filter(Number.isFinite);
     return widths.length > 0 ? Math.max(...widths) : null;
 }
+
 
 // ジブ装着時の定格荷重（J1 / J2 / J3）を解決
 function resolveJibMaxWeight() {
@@ -3276,8 +3304,8 @@ function resetAllBoomLength() {
 
 
 
-// スクロールを発生させるキーコードのリスト
-const keys = [
+
+const keys = [// スクロールを発生させるキーコードのリスト
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', // 矢印キー
   'Space', 'PageUp', 'PageDown', 'Home', 'End'       // スペース、ページ移動など
 ];
@@ -3311,8 +3339,8 @@ function enableScroll() {
   window.removeEventListener('keydown', preventDefaultForScrollKeys);
 }
 
-// モーダルのピン留め状態を管理するフラグ（全体で参照できるように外に配置）
-let isBoomDialogPinned = false;
+
+let isBoomDialogPinned = false;// モーダルのピン留め状態を管理するフラグ
 const modalPinState = new WeakMap();
 
 function isModalPinned(dialogEl) {
@@ -4643,8 +4671,8 @@ window.onclick = (e) => {
 
 
 
-// Ctrlキーが押されているかを管理するフラグ
-let isCtrlPressed = false;
+
+let isCtrlPressed = false; // Ctrlキーが押されているかを管理するフラグ
 
 // キーが押されたとき（keydown）
 window.addEventListener('keydown', (e) => {
@@ -4680,8 +4708,8 @@ window.addEventListener('beforeunload', (e) => {
 
 
 
-// 現在押されているキーを保持するセット
-const pressedKeys = new Set();
+
+const pressedKeys = new Set();  // 現在押されているキーを保持するセット
 
 // キーが押されたとき
 window.addEventListener('keydown', (e) => {
@@ -5919,20 +5947,19 @@ function drawFixedOutrigger(options = {}) {
     const { isSide90Band, isSide270Band, isReversed, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
 const isFrontRearBand = isFront0Band || isRear180Band;
 
-if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
-    return { backContainer, frontContainer };
-}
-
-    const backContainer  = document.getElementById('outriggers-rear-right');
+const backContainer  = document.getElementById('outriggers-rear-right');
     const frontContainer = document.getElementById('outriggers-front-right');
     const otherBack      = document.getElementById('outriggers-rear-left');
     const otherFront     = document.getElementById('outriggers-front-left');
     if (!svg || !backContainer || !frontContainer) return null;
 
+    backContainer.innerHTML = '';
+    frontContainer.innerHTML = '';
+
     if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
         return { backContainer, frontContainer };
     }
-
+    
     backContainer.innerHTML = '';
     frontContainer.innerHTML = '';
 
@@ -6080,9 +6107,7 @@ function drawLeftOutrigger(options = {}) {
     const { isSide90Band, isSide270Band, isReversed, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
 const isFrontRearBand = isFront0Band || isRear180Band;
 
-if (!isSide90Band && !isSide270Band && !isFrontRearBand) {
-    return { backContainer, frontContainer };
-}
+
 
     // 【書換】対象：`drawLeftOutrigger` 関数先頭〜`backContainer` 宣言付近
     const backContainer  = document.getElementById('outriggers-rear-left');
