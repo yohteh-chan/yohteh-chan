@@ -1778,7 +1778,14 @@ function syncJibHookButtonsState() {
 
     updateEngineRoom(BaseData, DDData);
 
-    $('crane-chart')?.setAttribute('viewBox', '0 0 ' + (MaxHolizon) + ' ' + (MaxHight));
+    $('crane-chart')?.setAttribute('viewBox', '0 0 ' + (MaxHolizon) + ' ' + (MaxHight+10));//ここ
+    const checkLine = $('check-line');
+    if (checkLine) {
+        checkLine.setAttribute('x1', '0');
+        checkLine.setAttribute('y1', String(MaxHight));
+        checkLine.setAttribute('x2', '0');
+        checkLine.setAttribute('y2', '0');
+    }
     $('boom-slider')?.setAttribute('max', BoomMaxAngle);
     
 
@@ -1863,7 +1870,7 @@ function syncJibHookButtonsState() {
 
         MaxWeight=$('Max-weight');
 
-    const jibShift = boomVerticalLength * (BN - 1) + 7.54 / 4;
+    const jibShift = boomVerticalLength * (BN - 1) + BaseData[18][1]/100 / 4;
 
     for (let i = 1; i >= 0; i--) {
         DHCboxLines[i] = $(`DHC-box-${i}`);
@@ -1987,7 +1994,7 @@ updateHookDrawing(hookAnchor.x, hookAnchor.transform, hookAnchor.y);
         
 
         const localCX = DHCdata[14] / 100;
-        const localCY = 7.54 + BoomShift;
+        const localCY = BaseData[18][1]/100 + BoomShift;
 
         const worldCX = (localCX * Math.cos(rad) - localCY * Math.sin(rad)) - footpinX / 100;
         const worldCY = (localCX * Math.sin(rad) + localCY * Math.cos(rad)) + MaxHight - footpinY / 100;
@@ -2148,8 +2155,8 @@ if(lengthSlider){
         setAttrs(headLine, {
             'x1': length,
             'x2': length,
-            'y1': -7.54 / 2,
-            'y2': headSpanY - 7.54 / 2,
+            'y1': -BaseData[18][1]/100 / 2,
+            'y2': headSpanY - BaseData[18][1]/100 / 2,
             'stroke-width': headStrokeW
         });
 
@@ -2183,7 +2190,7 @@ if(lengthSlider){
                 'stroke-width': TenshionRodR,
                 'x1': length,
                 'x2': length + window.jib1th * cosA,
-                'y1': -7.54 / 2,//仮
+                'y1': -BaseData[18][1]/100 / 2,//仮
                 'y2': jibShift + window.jib1th * sinA
             });
 
@@ -2208,7 +2215,7 @@ if(lengthSlider){
             const BaseBoom1 = window.Boom1th / 100;
             const jibTipX = BaseBoom1 - window.jib1th;
             const jibHeadTipX = jibTipX + jibHeadLineDist;
-            const HeadHalf = 7.54 / 2;
+            const HeadHalf = BaseData[18][1]/100 / 2;
             const tensionY = HeadHalf - jibLine1thY * 0.5;
 
             // ★ 修正: 格納時は 1本目（メインジブ）のみを表示し、2本目以降は非表示または重ねる
@@ -5949,8 +5956,6 @@ const isFrontRearBand = isFront0Band || isRear180Band;
 
 const backContainer  = document.getElementById('outriggers-rear-right');
     const frontContainer = document.getElementById('outriggers-front-right');
-    const otherBack      = document.getElementById('outriggers-rear-left');
-    const otherFront     = document.getElementById('outriggers-front-left');
     if (!svg || !backContainer || !frontContainer) return null;
 
     backContainer.innerHTML = '';
@@ -5975,8 +5980,8 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
     };
 
-    const lengths = options.lengths ?? [val(2, 1.5), val(3, 1.0), val(4, 4.0)];
-    const widths  = options.widths  ?? [val(5, 1.8), val(6, 1.4), val(7, 1.0)];
+    const lengths = options.lengths ?? [val(17, 5), val(22, 3), val(4, 50)];
+    const widths  = options.widths  ?? [val(16, 1.2), val(21, 2), val(3, 1.0)];
 
     const totalHeight = getOutriggerTotalHeight(lengths, lengths[2]);
     const startY  = getUnifiedOutriggerStartY(sheet, div, { ...options, totalHeight });
@@ -5991,6 +5996,7 @@ const backContainer  = document.getElementById('outriggers-rear-right');
     };
 
     const dirSign = isSide90Band ? 1 : -1;
+
 
     // 車体側の根元X（power-train-rear の幅から算出、取れなければ 0）
     const ptEl = document.getElementById('power-train-rear');
@@ -6023,13 +6029,9 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         }
 
         // ★ 1. 車体側面〜アウトリガー中心を結ぶビーム（張り出し梁）
-        const ptY = Number(ptEl?.getAttribute('y'));
-        const ptH = Number(ptEl?.getAttribute('height'));
-        const bodyBottomY = (Number.isFinite(ptY) && Number.isFinite(ptH)) ? (ptY + ptH) : startY;
         const beamH = Math.max(1.2, (lengths[1] || 0.8));
-        const beamY = isFrontRearBand
-            ? Math.min(startY, bodyBottomY) + beamH * 0.25
-            : startY + Math.max(0, (lengths[0] || 0) * 0.35);
+        const beamY = -(DDData[3][18]+DDData[7][18]+DDData[21][18]+DDData[33][18])/100;
+
 
         if (!isFrontRearBand) {
             const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
@@ -6056,17 +6058,21 @@ const backContainer  = document.getElementById('outriggers-rear-right');
             el.setAttribute('x', String(cx - w / 2));
             el.setAttribute('y', String(y));
             el.setAttribute('width', String(w));
-            el.setAttribute('height', String(h));
-            el.setAttribute('fill', i === 2 ? '#94a3b8' : '#f39c12');
+            el.setAttribute('height', i === 2 ? String(h):String(h));
+            el.setAttribute('fill',  i === 2 ? '#94a3b8' : '#f39c12');
             group.appendChild(el);
             y += h;
         });
+
+         
 
         // 3. 上部バンド
         const topWidth = widths[0];
         const bandOffsetY = options.bandOffsetY ?? (lengths[0] * 0.14);
         const bandHeight = options.bandHeight ?? Math.max(0.4, lengths[0] * 0.2);
         const bandY = startY + bandOffsetY;
+
+
 
         const greenBand = document.createElementNS(svgNs, 'rect');
         greenBand.setAttribute('class', 'outrigger-top-band');
@@ -6079,21 +6085,22 @@ const backContainer  = document.getElementById('outriggers-rear-right');
 
         targetContainer.appendChild(group);
 
-        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : 0.175;
-        const padOuterX = cx + dirSign * padOverhangM;
+        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : (DDData[10][18])/100/2;
+        const padOuterX = dirSign?cx - padOverhangM : cx + padOverhangM;
         const padX = Math.min(cx, padOuterX);
-        const padW = Math.max(0.05, Math.abs(padOuterX - cx));
-        const padY = beamY;
-        const padH = beamH;
+        const padW = Math.max((DDData[10][18])/100, Math.abs(padOuterX - cx));
+        const padH = (DDData[33][18])/100;
+
+        // const padH = (DDData[33][18])/100;
+        // const padY = -padH*0;
+
 
         const padEl = document.createElementNS(svgNs, 'rect');
-        padEl.setAttribute('class', 'outrigger-pad-extension');
         padEl.setAttribute('x', String(padX));
-        padEl.setAttribute('y', String(padY));
+        padEl.setAttribute('y', String(-padH));
         padEl.setAttribute('width', String(padW));
         padEl.setAttribute('height', String(padH));
-        padEl.setAttribute('rx', '0.05');
-        padEl.setAttribute('fill', '#f39c12');
+        padEl.setAttribute('fill', '#f00');
         group.appendChild(padEl);
     });
 
@@ -6109,7 +6116,6 @@ const isFrontRearBand = isFront0Band || isRear180Band;
 
 
 
-    // 【書換】対象：`drawLeftOutrigger` 関数先頭〜`backContainer` 宣言付近
     const backContainer  = document.getElementById('outriggers-rear-left');
     const frontContainer = document.getElementById('outriggers-front-left');
     if (!svg || !backContainer || !frontContainer) return null;
@@ -6134,8 +6140,8 @@ const isFrontRearBand = isFront0Band || isRear180Band;
         return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
     };
 
-    const lengths = options.lengths ?? [val(2, 1.5), val(3, 1.0), val(4, 4.0)];
-    const widths  = options.widths  ?? [val(5, 1.8), val(6, 1.4), val(7, 1.0)];
+    const lengths = options.lengths ?? [val(17, 5), val(22, 3), val(4, 50)];
+    const widths  = options.widths  ?? [val(16, 1.2), val(21, 2), val(3, 1.0)];
     
     const totalHeight = getOutriggerTotalHeight(lengths, lengths[2]);
     const startY  = getUnifiedOutriggerStartY(sheet, div, { ...options, totalHeight });
@@ -6186,13 +6192,9 @@ const isFrontRearBand = isFront0Band || isRear180Band;
         }
 
        
-        const ptY = Number(ptEl?.getAttribute('y'));
-        const ptH = Number(ptEl?.getAttribute('height'));
-        const bodyBottomY = (Number.isFinite(ptY) && Number.isFinite(ptH)) ? (ptY + ptH) : startY;
+
         const beamH = Math.max(1.2, (lengths[1] || 0.8));
-        const beamY = isFrontRearBand
-            ? Math.min(startY, bodyBottomY) + beamH * 0.25
-            : startY + Math.max(0, (lengths[0] || 0) * 0.35);
+        const beamY = -(DDData[3][18]+DDData[7][18]+DDData[21][18]+DDData[33][18])/100;
 
         if (!isFrontRearBand) {
             const rootX = dirSign * Math.min(bodyHalfW, Math.abs(cx));
@@ -6238,23 +6240,21 @@ const isFrontRearBand = isFront0Band || isRear180Band;
             group.appendChild(orangeBand);
         }
 
-        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : 0.175;
-        const padOuterX = cx + dirSign * padOverhangM;
+        const padOverhangM = Number.isFinite(options.padOverhangM) ? options.padOverhangM : (DDData[10][18])/100/2;
+        const padOuterX = dirSign?cx - padOverhangM : cx + padOverhangM;
         const padX = Math.min(cx, padOuterX);
-        const padW = Math.max(0.05, Math.abs(padOuterX - cx));
-        const padY = beamY;
-        const padH = beamH;
+        const padW = Math.max((DDData[10][18])/100, Math.abs(padOuterX - cx));
+        const padH = (DDData[33][18])/100;
 
         const padEl = document.createElementNS(svgNs, 'rect');
-        padEl.setAttribute('class', 'outrigger-pad-extension');
+
         padEl.setAttribute('x', String(padX));
-        padEl.setAttribute('y', String(padY));
         padEl.setAttribute('width', String(padW));
         padEl.setAttribute('height', String(padH));
-        padEl.setAttribute('rx', '0.05');
-        padEl.setAttribute('fill', '#f39c12');
+        padEl.setAttribute('fill', '#f00');
         group.appendChild(padEl);
 
+       
         targetContainer.appendChild(group);
     });
 
@@ -6832,7 +6832,7 @@ function getHookAnchorSpec(boomLengthVal = null, opts = {}) {
 
     if (useJib) {
         const boomVerticalLength = boomWidthVal / 1000 / 5;
-        const jibShift = boomVerticalLength * (Math.max(1, Number(BN) || 1) - 1) + 7.54 / 4;
+        const jibShift = boomVerticalLength * (Math.max(1, Number(BN) || 1) - 1) + BaseData[18][1]/100 / 4;
         const jibAngleRad = ((Number(jibAngleEl?.value) || 0) * Math.PI) / 180;
         const jibLen = Number(jibLengthEl?.value) || 0;
 
