@@ -118,7 +118,7 @@ async function getCraneData(model) {
         return data;
     } catch (error) {
         console.error("データ取得エラー:", error);
-        return null;
+        throw new Error(`[FETCH_ERROR] ${model} のデータ取得に失敗しました: ${error.message}`);
     }
 }
 
@@ -1470,6 +1470,46 @@ function swapProductInfoF3toF6(sheetData) {
     });
     
 }
+function requireFiniteNumber(value, label) {
+    if (value === '' || value === null || value === undefined) {
+        throw new Error(`[DATA_ERROR] ${label} が空欄です。`);
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num)) {
+        throw new Error(`[DATA_ERROR] ${label} が数値ではありません: ${String(value)}`);
+    }
+    return num;
+}
+
+function getPowerTrainSpecMm() {
+    const l2Mm = requireFiniteNumber(BaseData?.[1]?.[11], '製品情報 L2 (パワートレイン前側寸法)');
+    const l3Mm = requireFiniteNumber(BaseData?.[2]?.[11], '製品情報 L3 (パワートレイン後側/追加長寸法)');
+    const b2Mm = requireFiniteNumber(BaseData?.[1]?.[1],  '製品情報 B2 (0°/180°帯パワートレイン幅)');
+    const e4Mm = requireFiniteNumber(DDData?.[3]?.[4], '描画情報 E4 (パワートレイン上端)');
+    const e6Raw = DDData?.[5]?.[4];
+    const e6Mm = (e6Raw === '' || e6Raw === null || e6Raw === undefined) ? 0 : Number(e6Raw);
+    const heightMm = e4Mm - (Number.isFinite(e6Mm) ? e6Mm : 0);
+
+    const longitudinalMm = l2Mm + l3Mm;
+    if (longitudinalMm <= 0) {
+        throw new Error(`[DATA_ERROR] L2 + L3 が 0 以下です: L2=${l2Mm}, L3=${l3Mm}`);
+    }
+    if (b2Mm <= 0) {
+        throw new Error(`[DATA_ERROR] 製品情報 B2 が 0 以下です: ${b2Mm}`);
+    }
+    if (heightMm <= 0) {
+        throw new Error(`[DATA_ERROR] 描画情報 K7 が 0 以下です: ${heightMm}`);
+    }
+
+    return {
+        l2Mm,
+        l3Mm,
+        longitudinalMm,
+        b2Mm,
+        heightMm
+    };
+}
+
 
 
 async function loadCraneBaseData(model) {
@@ -1502,6 +1542,7 @@ try {
    syncBoomHookButton();
    wireCalcData = Array.isArray(data["ワイヤー計算"]) ? data["ワイヤー計算"] : [];
    DDData = data["描画情報"];
+
    
    outriggerInnerMode = resolveOutriggerInnerMode(BaseData);
 
@@ -1587,16 +1628,14 @@ if (slJibDisplay) {
 
     
     
- rawWidth=DDData[4][10];
- rawHeight=DDData[6][10];
- rawFrontX=BaseData[2][11];
- rawRearX=BaseData[1][11];
- rawPosY=DDData[1][10];
-    
+rawWidth = requireFiniteNumber(DDData?.[4]?.[10], '描画情報 K5');
+rawHeight = requireFiniteNumber(DDData?.[3]?.[4], '描画情報 E4');
+rawFrontX = requireFiniteNumber(BaseData?.[1]?.[11], '製品情報 L2');
+rawRearX = requireFiniteNumber(BaseData?.[2]?.[11], '製品情報 L3');
+rawPosY = requireFiniteNumber(DDData?.[1]?.[10], '描画情報 K2');
+rawEngineRoomSideWidth = requireFiniteNumber(DDData?.[7]?.[10], '描画情報 K8');
+
    
-   rawEngineRoomSideWidth = DDData[7]?.[10];
-
-
     for (let i = 1; i <= BN; i++) {
         window[`Boom${i}th`] = BaseData[i + 3][15];
     }
@@ -1779,13 +1818,74 @@ function syncJibHookButtonsState() {
     updateEngineRoom(BaseData, DDData);
 
     $('crane-chart')?.setAttribute('viewBox', '0 0 ' + (MaxHolizon) + ' ' + (MaxHight+10));//ここ
+    syncBodyGroundTransform(MaxHight);
     const checkLine = $('check-line');
     if (checkLine) {
-        checkLine.setAttribute('x1', '0');
-        checkLine.setAttribute('y1', String(MaxHight));
-        checkLine.setAttribute('x2', '0');
-        checkLine.setAttribute('y2', '0');
+        checkLine.setAttribute('x1', '-100');
+        checkLine.setAttribute('y1', '442.93');
+        checkLine.setAttribute('x2', '460');
+        checkLine.setAttribute('y2', '442.93');
     }
+
+    const SheetI = 8;
+    const cabinHtml = $('Cabin');
+    if (cabinHtml) {
+        const toNumOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+
+        const topVals = [toNumOrNull(DDData?.[2]?.[SheetI]), toNumOrNull(DDData?.[32]?.[SheetI])].filter(v => v !== null);
+        const botVals = [toNumOrNull(DDData?.[17]?.[SheetI]), toNumOrNull(DDData?.[22]?.[SheetI])].filter(v => v !== null);
+        const xRaw = toNumOrNull(DDData?.[40]?.[SheetI]);
+        const wRaw = toNumOrNull(BaseData?.[1]?.[1]);
+
+
+        if (topVals.length > 0) {
+            const topMax = Math.max(...topVals);
+            const bottomMin = botVals.length > 0 ? Math.min(...botVals) : topMax;
+
+            // すでに負値（例: -3606.12）ならそのまま、正値なら符号反転したい場合は -Math.abs(...) に変更してください
+            const yVal = topMax / 100;
+            const hVal = Math.abs(topMax - bottomMin) / 100;
+
+            cabinHtml.setAttribute('x', String(xRaw / 100));
+            cabinHtml.setAttribute('y', String(-yVal));
+            cabinHtml.setAttribute('width', String(wRaw / 100));
+            cabinHtml.setAttribute('height', String(hVal));
+        }
+    }
+
+
+
+    const PTR = $('power-train-rear');
+    if (PTR) {
+        const toNumOrNull = (v) => (
+            v === '' || v === null || v === undefined || !Number.isFinite(Number(v))
+                ? null
+                : Number(v)
+        );
+
+        const { isSide90Band, isSide270Band } = typeof getTurnBand === 'function'
+            ? getTurnBand(cabinAngle)
+            : { isSide90Band: false, isSide270Band: false };
+        const baseWidthHalf = toNumOrNull(BaseData?.[1]?.[1]);
+        const xRaw = (isSide90Band || isSide270Band) && baseWidthHalf !== null
+            ? toNumOrNull(DDData?.[2]?.[4])
+            : -baseWidthHalf / 2;
+        const yRaw = toNumOrNull(DDData?.[3]?.[4]);
+
+        const baseL2 = toNumOrNull(BaseData?.[1]?.[11]);
+        const baseL3 = toNumOrNull(BaseData?.[2]?.[11]);
+        const wRaw = (baseL2 !== null && baseL3 !== null) ? (baseL2 + baseL3) : null;
+
+        const baseE4 = toNumOrNull(DDData?.[3]?.[4]);
+        const baseE6 = toNumOrNull(DDData?.[5]?.[4]);
+        const hVal = baseE4 - baseE6;
+
+        PTR.setAttribute('x', String(xRaw / 100));
+        PTR.setAttribute('y', String(-yRaw / 100));
+        PTR.setAttribute('width', String(wRaw / 100));
+        PTR.setAttribute('height', String(hVal/100));
+    }
+
     $('boom-slider')?.setAttribute('max', BoomMaxAngle);
     
 
@@ -5449,14 +5549,27 @@ function captureCarrierBase() {
     const tireCircles = Array.from(document.querySelectorAll('.Tire circle'));
     const rearTireEl = document.getElementById('rear-tire');
     const frontTireEl = document.getElementById('front-tire');
-    if (!ptEl) return;
+    if (!ptEl) {
+        throw new Error('[DOM_ERROR] #power-train-rear が見つかりません。');
+    }
+
+    const spec = getPowerTrainSpecMm();
+    const scaleDivisor = 100; // mm -> チャート描画単位
+
+    const lengthWidth = spec.longitudinalMm / scaleDivisor; // L2 + L3
+    const shortWidth  = spec.b2Mm / scaleDivisor;           // 0°/180°帯: 製品情報 B2
+    const height      = spec.heightMm / scaleDivisor;         // 90°帯等と共通の高さ
 
     const bbox = ptEl.getBBox();
     const firstTire = tireCircles[0];
-    const tireR = firstTire ? (parseFloat(firstTire.getAttribute('r')) || 4) : 4;
-    const tireCyAttr = firstTire ? parseFloat(firstTire.getAttribute('cy')) : NaN;
+    if (!firstTire) {
+        throw new Error('[DOM_ERROR] .Tire circle が見つかりません。');
+    }
 
-    let axleY = !Number.isNaN(tireCyAttr) ? tireCyAttr : (bbox.y + bbox.height);
+    const tireR = requireFiniteNumber(firstTire.getAttribute('r'), 'タイヤ半径 r');
+    const tireCyAttr = requireFiniteNumber(firstTire.getAttribute('cy'), 'タイヤ中心 cy');
+
+    let axleY = tireCyAttr;
     if (tireGroup && typeof tireGroup.getBBox === 'function') {
         const tBox = tireGroup.getBBox();
         if (tBox && Number.isFinite(tBox.y) && Number.isFinite(tBox.height) && (tBox.width > 0 || tBox.height > 0)) {
@@ -5464,28 +5577,28 @@ function captureCarrierBase() {
         }
     }
 
-    const sideCenterX = bbox.x + bbox.width / 2;
-    const shortWidth = bbox.width * 0.42;
+    // L2 が前側基準となるよう、90°帯の中心オフセットを算出
+    const frontOffset = spec.l2Mm / scaleDivisor;
+    const sideCenterX = (lengthWidth / 2) - frontOffset;
 
     const defaultCxList = [-14.25, 13.25];
     const baseTireCxList = tireCircles.map((circle, idx) => {
         if (circle === rearTireEl) return -14.25;
         if (circle === frontTireEl) return 13.25;
         if (defaultCxList[idx] !== undefined) return defaultCxList[idx];
-        const attrCx = parseFloat(circle.getAttribute('cx'));
-        return !Number.isNaN(attrCx) ? attrCx : 0;
+        return requireFiniteNumber(circle.getAttribute('cx'), `タイヤ[${idx}] cx`);
     });
 
     carrierBase = {
         x: bbox.x,
-        y: bbox.y,
-        lengthWidth: bbox.width,
+        y: -height,
+        lengthWidth,
         shortWidth,
-        height: bbox.height,
+        height,
         sideCenterX,
         reversedSideCenterX: -sideCenterX,
         frontRearCenterX: 0,
-        centerY: bbox.y + bbox.height / 2,
+        centerY: -height / 2,
         axleY,
         tireR,
         tireCy: axleY,
@@ -5496,12 +5609,7 @@ function captureCarrierBase() {
     };
 }
 
-function syncBodyGroundTransform(groundY) {
-    const bodyEl = document.getElementById('body');
-    if (!bodyEl || !Number.isFinite(groundY)) return;
-    const targetY = typeof getChartGroundY === 'function' ? getChartGroundY() : groundY;
-    bodyEl.setAttribute('transform', `translate(0, ${targetY})`);
-}
+
 
 function updateCarrierTurnProjection(angleDeg) {
     if (!carrierBase) captureCarrierBase();
@@ -5516,14 +5624,26 @@ function updateCarrierTurnProjection(angleDeg) {
     const isFrontRearView = Math.abs(Math.sin(rad)) > 0.7; // 90° / 270° 付近
     const isReversed = normAngle >= 135 && normAngle <= 225;
 
+    const isFront0Band  = normAngle < 45 || normAngle > 315;
+    const isSide90Band  = normAngle >= 45  && normAngle <= 135;
+    const isRear180Band = normAngle > 135 && normAngle < 225;
+    const isSide270Band = normAngle >= 225 && normAngle <= 315;
+
     // 1. パワートレインのX位置・幅の設定
     const activeSideCenterX = isReversed
         ? carrierBase.reversedSideCenterX
         : carrierBase.sideCenterX;
 
     const targetWidth = isFrontRearView ? carrierBase.shortWidth : carrierBase.lengthWidth;
+
+
     const targetCenterX = isFrontRearView ? carrierBase.frontRearCenterX : activeSideCenterX;
-    const targetX = targetCenterX - targetWidth / 2;
+    //const targetX = (isSide90Band||isSide270Band) ? targetCenterX - targetWidth / 2:isFront0Band?-rawRearX/100:-rawFrontX/100;
+
+    const targetX = (isSide90Band || isSide270Band)
+        ? targetCenterX - targetWidth / 2
+        : (isFront0Band ? (DDData[2][4] / 100) : (-rawFrontX / 100));
+        
 
     ptEl.setAttribute('x', targetX);
     ptEl.setAttribute('width', targetWidth);
@@ -5572,6 +5692,8 @@ function updateCarrierTurnProjection(angleDeg) {
     const ptHeight = parseFloat(ptEl.getAttribute('height')) || carrierBase.height;
     const bodyBottomY = ptY + ptHeight;
 
+   
+
     // 車体幅の左右端から内側へ収めるための最大タイヤ幅とオフセット
     const maxSingleTireW = Math.max(1.2, targetWidth * 0.28);
     const w = Math.min(carrierBase.tireWidth, maxSingleTireW);
@@ -5598,6 +5720,12 @@ function updateCarrierTurnProjection(angleDeg) {
         rightRect.setAttribute('width', w);
         rightRect.setAttribute('height', h);
     }
+}
+
+function syncBodyGroundTransform(groundY) {
+    const bodyEl = document.getElementById('body');
+    if (!bodyEl || !Number.isFinite(groundY)) return;
+    bodyEl.setAttribute('transform', `translate(0, ${groundY})`);
 }
 
 function syncRightSideOrderByTurn(angleDeg) {
@@ -5731,7 +5859,7 @@ function getEngineRoomZone(deg) {
 
 
 
-// エンジンルーム描画（固定値＋前方/後方のみ表示）
+// エンジンルーム描画（パワートレインの後端基準＋前方/後方のみ表示）
 function updateEngineRoom(zone = getEngineRoomZone(cabinAngle)) {
     const engineEl = document.getElementById('engine-room');
     if (!engineEl) return;
@@ -5745,16 +5873,34 @@ function updateEngineRoom(zone = getEngineRoomZone(cabinAngle)) {
 
     engineEl.style.display = '';
 
+    const widthVal  = rawWidth / 100;  // 描画情報 K5
+    const heightVal = DDData[6][10] / 100; // 描画情報 K7
 
-    const widthVal  = rawWidth/100;//描画情報　K5
-    const heightVal = rawHeight/100;//描画情報　K7
-    const frontX    = -rawFrontX/100; //製品情報　L3
-    const rearX     = rawRearX/100; //製品情報　L2
-    const posX      = currentZone === 'rear' ? -frontX-widthVal : frontX;
-    const posY      = -rawPosY/100;//描画情報　K2
+    const ptEl = document.getElementById('power-train-rear');
+    const ptAttrX = ptEl ? parseFloat(ptEl.getAttribute('x')) : NaN;
+    const ptAttrW = ptEl ? parseFloat(ptEl.getAttribute('width')) : NaN;
+    const ptAttrY = ptEl ? parseFloat(ptEl.getAttribute('y')) : NaN;
 
+    const posY = Number.isFinite(ptAttrY)
+        ? ptAttrY - heightVal
+        : -rawPosY / 100;  // 描画情報 K2（フォールバック）
 
-    
+    let ptLeft;
+    let ptRight;
+    if (Number.isFinite(ptAttrX) && Number.isFinite(ptAttrW) && ptAttrW > 0) {
+        ptLeft = ptAttrX;
+        ptRight = ptAttrX + ptAttrW;
+    } else {
+        const frontX = -rawFrontX / 100; // 製品情報 L3
+        const rearX  = rawRearX / 100;  // 製品情報 L2
+        ptLeft = Math.min(frontX, rearX);
+        ptRight = Math.max(frontX, rearX);
+    }
+
+    // 前方（右向き想定）はパワートレイン左端（後端）に揃え、後方（反転時）は右端（後端）に揃える
+    const posX = currentZone === 'rear'
+        ? ptRight - widthVal
+        : ptLeft;
 
     engineEl.setAttribute('x', String(posX));
     engineEl.setAttribute('y', String(posY));
@@ -5766,8 +5912,6 @@ function updateEngineRoom(zone = getEngineRoomZone(cabinAngle)) {
     engineEl.setAttribute('stroke-opacity', '1');
 
     engineEl.dataset.cabinZone = currentZone;
-
-
 }
 
 
@@ -5862,7 +6006,7 @@ function getMinOutriggerBaseCx(options = {}) {
   }
 
 
-  return 15; // データ未取得時のフォールバック
+  throw new Error('[DATA_ERROR] 製品情報シートの最小段数アウトリガー幅 (13行目 D列) が取得できません。');
 }
 
 function getOutriggerWidthMmByLevel(level) {
@@ -5901,19 +6045,20 @@ function getOutriggerCenterXBySide(side, options = {}) {
         return dirSign * halfSpanM;
     }
 
-    // フォールバック
-    const ratio = getOutriggerRatioBySide(side, options);
-    const baseCx = Number.isFinite(options.centerX) ? options.centerX : 0.82;
-    const spanX = Number.isFinite(options.spanX) ? options.spanX : 1.555;
-    return dirSign * (baseCx + spanX * ratio);
+   throw new Error(`[DATA_ERROR] アウトリガー幅が取得できません (side=${side}, level=${level})。`);
 }
 
-function getOutriggerTotalHeight(lengths, fallback = 6.5) {
-    if (!Array.isArray(lengths) || lengths.length === 0) return fallback;
-    const sum = lengths
-        .slice(0, 3)
-        .reduce((acc, h) => acc + (Number.isFinite(Number(h)) ? Number(h) : 0), 0);
-    return sum > 0 ? sum : fallback;
+function getOutriggerTotalHeight(lengths) {
+    if (!Array.isArray(lengths) || lengths.length < 3) {
+        throw new Error('[DATA_ERROR] アウトリガー長配列 lengths が不足しています。');
+    }
+    const sum = lengths.slice(0, 3).reduce((acc, h, idx) => {
+        return acc + requireFiniteNumber(h, `アウトリガー高さ lengths[${idx}]`);
+    }, 0);
+    if (sum <= 0) {
+        throw new Error('[DATA_ERROR] アウトリガー合計高さが 0 以下です。');
+    }
+    return sum;
 }
 
 function getUnifiedOutriggerStartY(sheetData, scaleDivisor = 100, options = {}) {
@@ -5921,21 +6066,29 @@ function getUnifiedOutriggerStartY(sheetData, scaleDivisor = 100, options = {}) 
         return options.startY;
     }
     const sheet = sheetData ?? DDData;
-    const colS = 18; // S列
-    const rawHeight = Number(sheet?.[3]?.[colS]);
-    const baseHeight = (Number.isFinite(rawHeight) && rawHeight > 0) ? rawHeight / scaleDivisor : 6.5;
-    const legHeight = Number.isFinite(Number(options.totalHeight)) && Number(options.totalHeight) > 0
-        ? Number(options.totalHeight)
+    const colS = 18;
+    const rawHeight = requireFiniteNumber(sheet?.[3]?.[colS], '描画情報 S4 (アウトリガー基準高)');
+    const baseHeight = rawHeight / scaleDivisor;
+    const legHeight = (options.totalHeight !== undefined)
+        ? requireFiniteNumber(options.totalHeight, 'totalHeight')
         : baseHeight;
 
     const tireEl = document.getElementById('rear-tire') || document.getElementById('front-tire');
-    const tireCy = Number(tireEl?.getAttribute('cy'));
-    const tireR = Number(tireEl?.getAttribute('r'));
-    if (Number.isFinite(tireCy) && Number.isFinite(tireR) && tireR > 0) {
-        const groundLocalY = tireCy + tireR;
-        return groundLocalY - legHeight;
-    }
-    return -legHeight;
+    const fallbackCircle = document.querySelector('.Tire circle');
+
+    const rawTireCy =
+        tireEl?.getAttribute('cy') ??
+        fallbackCircle?.getAttribute('cy') ??
+        (Number.isFinite(Number(sheet?.[8]?.[20])) ? String(-Number(sheet[8][20]) / scaleDivisor) : '');
+
+    const rawTireR =
+        tireEl?.getAttribute('r') ??
+        fallbackCircle?.getAttribute('r') ??
+        (Number.isFinite(Number(sheet?.[2]?.[20])) ? String(Number(sheet[2][20]) / (scaleDivisor * 2)) : '');
+
+    const tireCy = requireFiniteNumber(rawTireCy, 'タイヤ cy (DOM / 描画情報 U9)');
+    const tireR = requireFiniteNumber(rawTireR, 'タイヤ r (DOM / 描画情報 U3)');
+    return (tireCy + tireR) - legHeight;
 }
 
 function getTurnBand(angleDeg) {
@@ -6030,6 +6183,7 @@ const backContainer  = document.getElementById('outriggers-rear-right');
 
         // ★ 1. 車体側面〜アウトリガー中心を結ぶビーム（張り出し梁）
         const beamH = Math.max(1.2, (lengths[1] || 0.8));
+        //const beamY = -(DDData[3][18]+DDData[7][18]+DDData[21][18]+DDData[33][18])/100;
         const beamY = -(DDData[3][18]+DDData[7][18]+DDData[21][18]+DDData[33][18])/100;
 
 
@@ -6071,9 +6225,6 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         const bandOffsetY = options.bandOffsetY ?? (lengths[0] * 0.14);
         const bandHeight = options.bandHeight ?? Math.max(0.4, lengths[0] * 0.2);
         const bandY = startY + bandOffsetY;
-
-
-
         const greenBand = document.createElementNS(svgNs, 'rect');
         greenBand.setAttribute('class', 'outrigger-top-band');
         greenBand.setAttribute('x', String(cx - topWidth / 2));
@@ -6090,18 +6241,17 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         const padX = Math.min(cx, padOuterX);
         const padW = Math.max((DDData[10][18])/100, Math.abs(padOuterX - cx));
         const padH = (DDData[33][18])/100;
-
-        // const padH = (DDData[33][18])/100;
-        // const padY = -padH*0;
+        const padY = 0;
 
 
         const padEl = document.createElementNS(svgNs, 'rect');
         padEl.setAttribute('x', String(padX));
-        padEl.setAttribute('y', String(-padH));
+        padEl.setAttribute('y', String(-padY));
         padEl.setAttribute('width', String(padW));
         padEl.setAttribute('height', String(padH));
-        padEl.setAttribute('fill', '#f00');
+        padEl.setAttribute('fill', '#f39c12');
         group.appendChild(padEl);
+
     });
 
     return { backContainer, frontContainer };
@@ -6112,7 +6262,7 @@ function drawLeftOutrigger(options = {}) {
     const svg = document.getElementById('crane-chart');
     const angleDeg = options.angleDeg ?? options.degree ?? cabinAngle;
     const { isSide90Band, isSide270Band, isReversed, isFront0Band, isRear180Band } = getTurnBand(angleDeg);
-const isFrontRearBand = isFront0Band || isRear180Band;
+    const isFrontRearBand = isFront0Band || isRear180Band;
 
 
 
@@ -6251,7 +6401,7 @@ const isFrontRearBand = isFront0Band || isRear180Band;
         padEl.setAttribute('x', String(padX));
         padEl.setAttribute('width', String(padW));
         padEl.setAttribute('height', String(padH));
-        padEl.setAttribute('fill', '#f00');
+        padEl.setAttribute('fill', '#f39c12');
         group.appendChild(padEl);
 
        
@@ -6349,7 +6499,8 @@ function updateEngineRoomSide90(angleDeg = cabinAngle) {
     }
 
     const widthVal = widthK8 / 100; // 描画情報 K8（他と同じ /100 スケール）
-    const heightVal = Number.isFinite(Number(rawHeight)) ? Number(rawHeight) / 100 : 19.7;
+    const heightVal =  DDData[6][10] / 100; // 描画情報 K7
+
     const ptX = parseFloat(ptEl.getAttribute('x')) || 0;
     const ptW = parseFloat(ptEl.getAttribute('width')) || 0;
     const ptY = parseFloat(ptEl.getAttribute('y')) || 0;
