@@ -895,23 +895,20 @@ function syncJibSheetsFromModelData(modelData) {
 
 // 現在のジブ長（m換算）と SL フラグから参照シート名（'J1' / 'J2' / 'J3'）を返す
 function resolveJibSheetName() {
-    const normalize = (s) => String(s ?? '').replace(/\s+/g, ''); // 空白を除去して正規化する関数
-    const currentHook = typeof getCurrentSelectedHook === 'function'
-        ? getCurrentSelectedHook()
-        : null; // 現在選択中のフック情報
-
-    const jibLenEl = document.getElementById('jib-length-slider'); // ジブ長スライダー要素
-    const rawVal = Number(jibLenEl?.value) || 0; // スライダーの生値
+    const jibLenEl = document.getElementById('jib-length-slider');
+    const rawVal = Number(jibLenEl?.value) || 0;
     const steps = (Array.isArray(JibSteps) ? JibSteps : [])
         .map(Number)
-        .filter(Number.isFinite); // 数値化したジブ段数ステップ配列
+        .filter(Number.isFinite);
 
-    if (steps.length === 0) return 'J1';
+    if (steps.length === 0) {
+        return Array.isArray(jibSheetsData?.J1) ? 'J1' : '';
+    }
 
-    const maxStep = Math.max(...steps); // ジブステップの最大値
-    const jibLenM = (maxStep > 0 && rawVal <= maxStep * 1.05) ? rawVal : rawVal / 10; // m単位換算のジブ長
+    const maxStep = Math.max(...steps);
+    const jibLenM = (maxStep > 0 && rawVal <= maxStep * 1.05) ? rawVal : rawVal / 10;
 
-    let stageIndex = 0; // 該当するジブ段階インデックス
+    let stageIndex = 0;
     if (SL === 1) {
         const hitIdx = steps.findIndex((step) => jibLenM <= step + 1e-6);
         stageIndex = hitIdx === -1 ? steps.length - 1 : hitIdx;
@@ -928,23 +925,25 @@ function resolveJibSheetName() {
         stageIndex = bestIdx;
     }
 
-    const candidates = [
-        currentHook?.rawLabel,
-        currentHook?.name,
-        currentHook?.type === 'parent' ? '親' : (currentHook?.type === 'child' ? '子' : ''),
-        'J1', 'J2', 'J3'
-    ].map(normalize).filter(Boolean); // シート名候補配列
+    const preferredKeys = ['J1', 'J2', 'J3'];
+    const clampedIdx = Math.min(stageIndex, preferredKeys.length - 1);
 
-    const clampedIdx = Math.min(stageIndex, Math.max(0, candidates.length - 1));
-    for (let i = clampedIdx; i >= 0; i--) {
-        const name = candidates[i];
-        if (Array.isArray(jibSheetsData?.[name]) && jibSheetsData[name].length > 0) {
-            return name;
+    // 該当段数（J1/J2/J3）を優先し、無ければ近い段数へフォールバック
+    for (let offset = 0; offset < preferredKeys.length; offset++) {
+        const candidates = [
+            preferredKeys[clampedIdx - offset],
+            preferredKeys[clampedIdx + offset]
+        ].filter(Boolean);
+
+        for (const key of candidates) {
+            if (Array.isArray(jibSheetsData?.[key]) && jibSheetsData[key].length > 0) {
+                return key;
+            }
         }
     }
-    return 'J1';
-}
 
+    return '';
+}
 
 // 全張り想定のアウトリガー幅（m）を取得
 function getFullOutriggerWidthMeters() {
@@ -1822,9 +1821,9 @@ function syncJibHookButtonsState() {
     const checkLine = $('check-line');
     if (checkLine) {
         checkLine.setAttribute('x1', '-100');
-        checkLine.setAttribute('y1', '442.93');
+        checkLine.setAttribute('y1',MaxHight-201.75/100);
         checkLine.setAttribute('x2', '460');
-        checkLine.setAttribute('y2', '442.93');
+        checkLine.setAttribute('y2', MaxHight-201.75/100);
     }
 
     const SheetI = 8;
@@ -1835,7 +1834,7 @@ function syncJibHookButtonsState() {
         const topVals = [toNumOrNull(DDData?.[2]?.[SheetI]), toNumOrNull(DDData?.[32]?.[SheetI])].filter(v => v !== null);
         const botVals = [toNumOrNull(DDData?.[17]?.[SheetI]), toNumOrNull(DDData?.[22]?.[SheetI])].filter(v => v !== null);
         const xRaw = toNumOrNull(DDData?.[40]?.[SheetI]);
-        const wRaw = toNumOrNull(BaseData?.[1]?.[1]);
+        const wRaw = toNumOrNull(DDData?.[38]?.[8]);
 
 
         if (topVals.length > 0) {
@@ -3841,6 +3840,7 @@ let isUpdatingUI = false;
         if (!ticksContainer || !lengthSlider || values.length === 0) return;
 
         ticksContainer.innerHTML = '';
+        lengthSlider.style.touchAction = 'none';
 
         const min = Math.min(...values);
         const max = Math.max(...values);
@@ -3860,12 +3860,17 @@ let isUpdatingUI = false;
     
 
             span.style.left = `calc(${percent}% + (${dotRadius}px - ${percent * (dotRadius * 2 / 100)}px))`;
+            span.style.pointerEvents = 'auto';
+            span.style.touchAction = 'manipulation';
 
+            span.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+            });
             span.addEventListener('click', (e) => {
                 e.stopPropagation();
                 updateLengthUI(val);
             });
-
+            
             ticksContainer.appendChild(span);
         });
     }
@@ -4340,43 +4345,85 @@ function initArcSlider() {
         }
     }
 
-    let isDragging = false;
+    if (!svg.dataset.arcSliderBound) {
+        svg.dataset.arcSliderBound = '1';
+        let isDragging = false;
+        let rafId = null;
+        let latestClientX = 0;
+        let latestClientY = 0;
 
-    function handleMove(e) {
-        if (!isDragging) return;
+        const flushMove = () => {
+            rafId = null;
+            if (!isDragging) return;
 
-        const pt = svg.createSVGPoint();
-        pt.x = e.touches ? e.touches[0].clientX : e.clientX;
-        pt.y = e.touches ? e.touches[0].clientY : e.clientY;
+            const pt = svg.createSVGPoint();
+            pt.x = latestClientX;
+            pt.y = latestClientY;
 
-        const ctm = svg.getScreenCTM();
-        if (!ctm) return;
-        const svgPt = pt.matrixTransform(ctm.inverse());
+            const ctm = svg.getScreenCTM();
+            if (!ctm) return;
+            const svgPt = pt.matrixTransform(ctm.inverse());
 
-        const dx = svgPt.x - cx;
-        const dy = svgPt.y - cy;
+            const dx = svgPt.x - cx;
+            const dy = svgPt.y - cy;
 
-        let rad = Math.atan2(-dy, dx);
-        let deg = rad * (180 / Math.PI);
+            let rad = Math.atan2(-dy, dx);
+            let deg = rad * (180 / Math.PI);
+            if (deg < 0) deg += 360;
 
-        if (deg < 0) deg += 360;
+            const currentMaxAngle = Number(maxAngle) || 82;
+            // 【追加】ドラッグ中も最新の危険角度（DA）を再取得して境界判定・ゾーン描画に反映
+            if (typeof dengerAngle === 'function' && !isInitializing) {
+                dengerAngle();
+            }
+            const currentDA = Number(DA) || 0;
+            const nextAttentionStart = currentDA + 5;
+            const nextDangerStart = currentDA + 3;
 
-        if (deg > maxAngle && deg < 360) {
-            const midPoint = maxAngle + (360 - maxAngle) / 2;
-            deg = (deg < midPoint) ? maxAngle : DA;
-        }
+            if (pathBg) {
+                pathBg.setAttribute('d', describeArc(cx, cy, r, nextDangerStart, currentMaxAngle));
+            }
+            if (pathAttention) {
+                pathAttention.setAttribute('d', describeArc(cx, cy, r, nextDangerStart, nextAttentionStart));
+            }
+            if (pathDanger) {
+                pathDanger.setAttribute('d', describeArc(cx, cy, r, currentDA, nextDangerStart));
+            }
 
-        updateSliderUI(deg);
+            if (deg > currentMaxAngle && deg < 360) {
+                const midPoint = currentMaxAngle + (360 - currentMaxAngle) / 2;
+                deg = (deg < midPoint) ? currentMaxAngle : currentDA;
+            }
+
+            const clampedDeg = Math.max(currentDA, Math.min(currentMaxAngle, deg));
+            BoomAngle = Number(clampedDeg.toFixed(0));
+            updateSliderUI(clampedDeg);
+            if (typeof MaxWeit === 'function') {
+                MaxWeit();
+            }
+        };
+
+        svg.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            isDragging = true;
+            latestClientX = e.touches ? e.touches[0].clientX : e.clientX;
+            latestClientY = e.touches ? e.touches[0].clientY : e.clientY;
+            flushMove();
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!isDragging) return;
+            latestClientX = e.touches ? e.touches[0].clientX : e.clientX;
+            latestClientY = e.touches ? e.touches[0].clientY : e.clientY;
+            if (!rafId) {
+                rafId = requestAnimationFrame(flushMove);
+            }
+        }, { passive: true });
+
+        window.addEventListener('pointerup', () => {
+            isDragging = false;
+        });
     }
-
-    svg.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        isDragging = true;
-        handleMove(e);
-    });
-
-    window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', () => { isDragging = false; });
 
     updateSliderUI(parseFloat(mainSlider ? mainSlider.value : DA));
 }
@@ -4977,20 +5024,20 @@ function jibInitArcSlider() {
         }
     }
 
-    let isDragging = false;
-    let rafId = null;
+   if (!svg.dataset.jibArcSliderBound) {
+        svg.dataset.jibArcSliderBound = '1';
+        let isDragging = false;
+        let rafId = null;
+        let latestClientX = 0;
+        let latestClientY = 0;
 
-    function handleMove(e) {
-        if (!isDragging || !isJibAngleEnabled()) return;
-
-        if (rafId) return;
-
-        rafId = requestAnimationFrame(() => {
+        const flushMove = () => {
             rafId = null;
+            if (!isDragging || !isJibAngleEnabled()) return;
 
             const pt = svg.createSVGPoint();
-            pt.x = e.touches ? e.touches[0].clientX : e.clientX;
-            pt.y = e.touches ? e.touches[0].clientY : e.clientY;
+            pt.x = latestClientX;
+            pt.y = latestClientY;
 
             const ctm = svg.getScreenCTM();
             if (!ctm) return;
@@ -5003,28 +5050,36 @@ function jibInitArcSlider() {
             let deg = rad * (180 / Math.PI);
             if (deg < 0) deg += 360;
 
-            // ★修正2: 可動域外（60°〜360°）へカーソルが外れた場合の中間点判定
-            // 閾値（180°や可動域の対角線）を境界にして、近い側の限界値（minかmax）に引きつける
             if (deg > maxJibAngle && deg < 360) {
                 const midPoint = maxJibAngle + (360 - maxJibAngle) / 2;
                 deg = (deg < midPoint) ? maxJibAngle : minJibAngle;
             }
 
-            // 範囲の最終ガード
             deg = Math.max(minJibAngle, Math.min(maxJibAngle, deg));
-
             updateSliderUI(deg);
+        };
+
+        svg.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            isDragging = true;
+            latestClientX = e.touches ? e.touches[0].clientX : e.clientX;
+            latestClientY = e.touches ? e.touches[0].clientY : e.clientY;
+            flushMove();
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!isDragging) return;
+            latestClientX = e.touches ? e.touches[0].clientX : e.clientX;
+            latestClientY = e.touches ? e.touches[0].clientY : e.clientY;
+            if (!rafId) {
+                rafId = requestAnimationFrame(flushMove);
+            }
+        }, { passive: true });
+
+        window.addEventListener('pointerup', () => {
+            isDragging = false;
         });
     }
-
-    svg.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        isDragging = true;
-        handleMove(e);
-    });
-
-    window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', () => { isDragging = false; });
 
     const initialValue = mainSlider ? parseFloat(mainSlider.value) : minJibAngle;
     updateSliderUI(toDisplayAngle(initialValue));
@@ -5581,10 +5636,10 @@ function captureCarrierBase() {
     const frontOffset = spec.l2Mm / scaleDivisor;
     const sideCenterX = (lengthWidth / 2) - frontOffset;
 
-    const defaultCxList = [-14.25, 13.25];
+    const defaultCxList = [DDData[13][20]/100, DDData[7][20]/100];
     const baseTireCxList = tireCircles.map((circle, idx) => {
-        if (circle === rearTireEl) return -14.25;
-        if (circle === frontTireEl) return 13.25;
+        if (circle === rearTireEl) return DDData[13][20]/100;
+        if (circle === frontTireEl) return DDData[7][20]/100;
         if (defaultCxList[idx] !== undefined) return defaultCxList[idx];
         return requireFiniteNumber(circle.getAttribute('cx'), `タイヤ[${idx}] cx`);
     });
@@ -5692,7 +5747,7 @@ function updateCarrierTurnProjection(angleDeg) {
     const ptHeight = parseFloat(ptEl.getAttribute('height')) || carrierBase.height;
     const bodyBottomY = ptY + ptHeight;
 
-   
+
 
     // 車体幅の左右端から内側へ収めるための最大タイヤ幅とオフセット
     const maxSingleTireW = Math.max(1.2, targetWidth * 0.28);
@@ -5708,15 +5763,17 @@ function updateCarrierTurnProjection(angleDeg) {
     const leftRect = document.getElementById('back-tire-left');
     const rightRect = document.getElementById('back-tire-right');
 
+
+
     if (leftRect) {
         leftRect.setAttribute('x', targetCenterX - trackSign * offsetX - w / 2);
-        leftRect.setAttribute('y', y);
+        leftRect.setAttribute('y', -DDData[2][20]/100);
         leftRect.setAttribute('width', w);
         leftRect.setAttribute('height', h);
     }
     if (rightRect) {
         rightRect.setAttribute('x', targetCenterX + trackSign * offsetX - w / 2);
-        rightRect.setAttribute('y', y);
+        rightRect.setAttribute('y', -DDData[2][20]/100);
         rightRect.setAttribute('width', w);
         rightRect.setAttribute('height', h);
     }
@@ -6086,8 +6143,9 @@ function getUnifiedOutriggerStartY(sheetData, scaleDivisor = 100, options = {}) 
         fallbackCircle?.getAttribute('r') ??
         (Number.isFinite(Number(sheet?.[2]?.[20])) ? String(Number(sheet[2][20]) / (scaleDivisor * 2)) : '');
 
-    const tireCy = requireFiniteNumber(rawTireCy, 'タイヤ cy (DOM / 描画情報 U9)');
-    const tireR = requireFiniteNumber(rawTireR, 'タイヤ r (DOM / 描画情報 U3)');
+    const tireCy = requireFiniteNumber(rawTireCy, 'タイヤ cy (DOM / 描画情報 U9)');//軸の高さ
+    const tireR = requireFiniteNumber(rawTireR, 'タイヤ r (DOM / 描画情報 U3)');//タイヤの半径
+
     return (tireCy + tireR) - legHeight;
 }
 
@@ -6133,7 +6191,7 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
     };
 
-    const lengths = options.lengths ?? [val(17, 5), val(22, 3), val(4, 50)];
+    const lengths = options.lengths ?? [val(17, 5), val(21, 3), val(4, 50)];
     const widths  = options.widths  ?? [val(16, 1.2), val(21, 2), val(3, 1.0)];
 
     const totalHeight = getOutriggerTotalHeight(lengths, lengths[2]);
@@ -6182,7 +6240,7 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         }
 
         // ★ 1. 車体側面〜アウトリガー中心を結ぶビーム（張り出し梁）
-        const beamH = Math.max(1.2, (lengths[1] || 0.8));
+        const beamH = DDData[21][18]/100;
         //const beamY = -(DDData[3][18]+DDData[7][18]+DDData[21][18]+DDData[33][18])/100;
         const beamY = -(DDData[3][18]+DDData[7][18]+DDData[21][18]+DDData[33][18])/100;
 
@@ -6206,16 +6264,27 @@ const backContainer  = document.getElementById('outriggers-rear-right');
 
         // 2. 既存のアウトリガー本体矩形群
         let y = startY;
+        const lengthsYa= val(4)+val(8)+val(34);
+        const lengthsYb= lengthsYa+val(21);
+        const lengthsYc= lengthsYb+val(17);
+
+        const lengthsY = [-lengthsYc, -lengthsYb,-lengthsYa];
+
+
+
         lengths.forEach((h, i) => {
+
+
             const w = widths[i];
             const el = document.createElementNS(svgNs, 'rect');
             el.setAttribute('x', String(cx - w / 2));
-            el.setAttribute('y', String(y));
+            el.setAttribute('y', String(lengthsY[i]));
             el.setAttribute('width', String(w));
-            el.setAttribute('height', i === 2 ? String(h):String(h));
+            el.setAttribute('height', String(h));
             el.setAttribute('fill',  i === 2 ? '#94a3b8' : '#f39c12');
             group.appendChild(el);
             y += h;
+            
         });
 
          
@@ -6242,8 +6311,6 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         const padW = Math.max((DDData[10][18])/100, Math.abs(padOuterX - cx));
         const padH = (DDData[33][18])/100;
         const padY = 0;
-
-
         const padEl = document.createElementNS(svgNs, 'rect');
         padEl.setAttribute('x', String(padX));
         padEl.setAttribute('y', String(-padY));
@@ -6251,6 +6318,21 @@ const backContainer  = document.getElementById('outriggers-rear-right');
         padEl.setAttribute('height', String(padH));
         padEl.setAttribute('fill', '#f39c12');
         group.appendChild(padEl);
+
+        const padBoxW = DDData[6][18]/div;
+        const padBoxX = dirSign?cx - DDData[2][18]/div/2 : cx + DDData[2][18]/div/2;
+        const padBoxH = (DDData[7][18]+DDData[33][18]) / div;
+        const padBoxY = -(DDData[7][18]+DDData[33][18])/div;
+        
+
+        const padBoxEl = document.createElementNS(svgNs, 'rect');
+        padBoxEl.setAttribute('class', 'outrigger-pad-box');
+        padBoxEl.setAttribute('x', String(padBoxX));
+        padBoxEl.setAttribute('y', String(padBoxY));
+        padBoxEl.setAttribute('width', String(padBoxW));
+        padBoxEl.setAttribute('height', String(padBoxH));
+        padBoxEl.setAttribute('fill', '#f39c12');
+        group.appendChild(padBoxEl);
 
     });
 
@@ -6290,11 +6372,12 @@ function drawLeftOutrigger(options = {}) {
         return (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(n)) ? n / div : fallback;
     };
 
-    const lengths = options.lengths ?? [val(17, 5), val(22, 3), val(4, 50)];
+    const lengths = options.lengths ?? [val(17, 5), val(21, 3), val(4, 50)];
     const widths  = options.widths  ?? [val(16, 1.2), val(21, 2), val(3, 1.0)];
     
     const totalHeight = getOutriggerTotalHeight(lengths, lengths[2]);
     const startY  = getUnifiedOutriggerStartY(sheet, div, { ...options, totalHeight });
+   
 
     // 緑（右）と反対の前後描画順
     const drawOrder = isSide270Band
@@ -6343,7 +6426,7 @@ function drawLeftOutrigger(options = {}) {
 
        
 
-        const beamH = Math.max(1.2, (lengths[1] || 0.8));
+        const beamH = DDData[21][18]/100;
         const beamY = -(DDData[3][18]+DDData[7][18]+DDData[21][18]+DDData[33][18])/100;
 
         if (!isFrontRearBand) {
@@ -6363,18 +6446,28 @@ function drawLeftOutrigger(options = {}) {
             group.appendChild(beamEl);
 
             let y = startY;
-            lengths.forEach((h, i) => {
-                const w = widths[i];
-                const el = document.createElementNS(svgNs, 'rect');
-                el.setAttribute('x', String(cx - w / 2));
-                el.setAttribute('y', String(y));
-                el.setAttribute('width', String(w));
-                el.setAttribute('height', String(h));
-                el.setAttribute('fill', i === 2 ? '#94a3b8' : '#f39c12');
-                group.appendChild(el);
-                y += h;
-            });
+        const lengthsYa= val(4)+val(8)+val(34);
+        const lengthsYb= lengthsYa+val(21);
+        const lengthsYc= lengthsYb+val(17);
 
+        const lengthsY = [-lengthsYc, -lengthsYb,-lengthsYa];
+
+
+
+        lengths.forEach((h, i) => {
+
+
+            const w = widths[i];
+            const el = document.createElementNS(svgNs, 'rect');
+            el.setAttribute('x', String(cx - w / 2));
+            el.setAttribute('y', String(lengthsY[i]));
+            el.setAttribute('width', String(w));
+            el.setAttribute('height', String(h));
+            el.setAttribute('fill',  i === 2 ? '#94a3b8' : '#f39c12');
+            group.appendChild(el);
+            y += h;
+            
+        });
             const topWidth = widths[0];
             const bandOffsetY = options.bandOffsetY ?? (lengths[0] * 0.14);
             const bandHeight = options.bandHeight ?? Math.max(0.4, lengths[0] * 0.2);
@@ -6403,6 +6496,21 @@ function drawLeftOutrigger(options = {}) {
         padEl.setAttribute('height', String(padH));
         padEl.setAttribute('fill', '#f39c12');
         group.appendChild(padEl);
+
+        const padBoxW = DDData[6][18]/div;
+        const padBoxX = dirSign?cx - DDData[2][18]/div/2 : cx + DDData[2][18]/div/2;
+        const padBoxH = (DDData[7][18]+DDData[33][18]) / div;
+        const padBoxY = -(DDData[7][18]+DDData[33][18])/div;
+        
+
+        const padBoxEl = document.createElementNS(svgNs, 'rect');
+        padBoxEl.setAttribute('class', 'outrigger-pad-box');
+        padBoxEl.setAttribute('x', String(padBoxX));
+        padBoxEl.setAttribute('y', String(padBoxY));
+        padBoxEl.setAttribute('width', String(padBoxW));
+        padBoxEl.setAttribute('height', String(padBoxH));
+        padBoxEl.setAttribute('fill', '#f39c12');
+        group.appendChild(padBoxEl);
 
        
         targetContainer.appendChild(group);

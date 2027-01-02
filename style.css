@@ -10,7 +10,7 @@
     fill-opacity: var(--crane-opacity);
     stroke: var(--engine-room-stroke);
     stroke-opacity: 1;
-    transition: fill-opacity 0.2s ease, filter 0.2s ease;
+    transition: fill-opacity 0.2s ease;
 }
 
 
