@@ -3796,7 +3796,7 @@ function updateBoomFill() {
 }
 
 // スライダー操作イベントに紐付け
-lengthSlider.addEventListener('input', updateBoomFill);
+lengthSlider?.addEventListener('input', updateBoomFill);
 updateBoomFill();
 
 
